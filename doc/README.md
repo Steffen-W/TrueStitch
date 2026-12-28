@@ -14,6 +14,7 @@ vorhergesagtes Ergebnis (digitaler Zwilling) lassen sich übereinanderlegen.
 | [06-gui-und-fahrplan.md](06-gui-und-fahrplan.md) | Oberfläche, Umfang, Reihenfolge |
 | [07-vorhandene-tools.md](07-vorhandene-tools.md) | Fertige Programme und was wir daraus nutzen |
 | [08-review-abgleich.md](08-review-abgleich.md) | Was vom externen Review übernommen wurde und was nicht |
+| [installation-mit-python.md](installation-mit-python.md) | Installation ohne das fertige Programm |
 | [../profile/](../profile/README.md) | Zahlenwerte als JSON, maßgeblich für den Code |
 | [../referenz/](../referenz/README.md) | Handbuch und Datenblatt (nur lokal) |
 
@@ -38,4 +39,4 @@ vorhergesagtes Ergebnis (digitaler Zwilling) lassen sich übereinanderlegen.
 
 Quellcode belegt, was ein Programm *tut*, nicht dass es auf Stoff gut aussieht.
 
-Stand: 28.12.2026. Es gibt noch keinen Programmcode und keine eigenen Messwerte.
+Stand: 28.12.2026. Schritt 0 und 1 des Fahrplans sind umgesetzt, gestickt wurde noch nichts.

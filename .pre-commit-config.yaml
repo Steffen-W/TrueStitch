@@ -1,0 +1,35 @@
+# Prüfungen vor jedem Commit. Einmal je Klon einrichten: uv run pre-commit install
+#
+# ruff korrigiert und formatiert. Hat es etwas geändert, bricht der Commit ab: Änderungen
+# ansehen, stagen, erneut committen.
+#
+# Die Hooks nutzen über uv die Werkzeuge aus .venv, damit mypy und pytest dieselben Pakete sehen.
+# Sie laufen immer über das ganze Projekt, denn eine Änderung kann auch fremde Dateien brechen.
+default_install_hook_types: [pre-commit]
+repos:
+  - repo: local
+    hooks:
+      - id: ruff-check
+        name: ruff check --fix --unsafe-fixes
+        entry: uv run ruff check --fix --unsafe-fixes
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: ruff-format
+        name: ruff format
+        entry: uv run ruff format
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: mypy
+        name: mypy . --strict
+        entry: uv run mypy . --strict
+        language: system
+        pass_filenames: false
+        always_run: true
+      - id: pytest
+        name: pytest
+        entry: uv run pytest -q
+        language: system
+        pass_filenames: false
+        always_run: true

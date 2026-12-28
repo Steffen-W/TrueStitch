@@ -1,0 +1,84 @@
+# Baut die fertigen Programme für Anwender und probiert jedes auf seinem System aus.
+# Von Hand gestartet liegen sie danach beim Lauf unter "Artifacts". Ein Tag wie v0.1.0
+# veröffentlicht sie zusätzlich als Release.
+name: Programm
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  testen:
+    uses: ./.github/workflows/test.yml
+
+  bauen:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            datei: TrueStitch-Windows
+          # Das Programm läuft nur auf Systemen, die mindestens so neu sind wie dieses.
+          - os: ubuntu-24.04
+            datei: TrueStitch-Linux
+          - os: macos-26
+            datei: TrueStitch-Mac-Apple
+          - os: macos-26-intel
+            datei: TrueStitch-Mac-Intel
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      UV_PYTHON: "3.13"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          enable-cache: false # was veröffentlicht wird, entsteht immer frisch
+      - name: Bauen und packen
+        run: |
+          uv run --locked --no-dev --group programm pyinstaller truestitch.spec
+          uv run --no-sync python -c "import shutil; shutil.make_archive('${{ matrix.datei }}', 'zip', 'dist')"
+          # Der Bau hat Ink/Stitch geladen. Ohne diesen Ordner zeigt der Test, ob es wirklich beiliegt.
+          uv run --no-sync python -c "import shutil; from truestitch.download import engine_dir; shutil.rmtree(engine_dir())"
+      - name: Ausprobieren wie ein Anwender
+        env:
+          BROWSER: "true" # hier soll sich keiner öffnen
+        run: |
+          mkdir "neuer ordner"
+          unzip "${{ matrix.datei }}.zip" -d "neuer ordner"
+          "neuer ordner/TrueStitch" beispiele/truestitch.svg | tee ausgabe.txt
+          if grep "heruntergeladen" ausgabe.txt; then exit 1; fi
+
+          "neuer ordner/TrueStitch" &
+          curl --fail --silent --show-error --max-time 120 --retry 60 --retry-delay 1 --retry-connrefused \
+            --header "Content-Type: application/octet-stream" --data-binary @beispiele/truestitch.svg \
+            --output plan.json "http://127.0.0.1:8880/api/plan?job=1&material=tshirt_jersey"
+          uv run --no-sync python - <<'ENDE'
+          import base64, json, pathlib
+          pes = base64.b64decode(json.loads(pathlib.Path("plan.json").read_text("utf-8"))["pes"])
+          assert pes == pathlib.Path("ausgabe/truestitch.pes").read_bytes(), "Server und Kommandozeile weichen ab"
+          ENDE
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          path: ${{ matrix.datei }}.zip
+          archive: false # ist schon ein ZIP
+
+  veroeffentlichen:
+    if: github.event_name == 'push' # nur bei einem Tag, nicht von Hand
+    needs: [testen, bauen]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: programme
+          merge-multiple: true
+          skip-decompress: true # sonst lägen die ZIP-Dateien ausgepackt da
+      - run: gh release create "$GITHUB_REF_NAME" programme/*.zip --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

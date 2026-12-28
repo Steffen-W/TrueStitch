@@ -1,0 +1,101 @@
+:root {
+  color-scheme: light dark;
+  --ground: light-dark(#dcdcd8, #1b1c1e);
+  --panel: light-dark(#ffffff, #26282b);
+  --ink: light-dark(#1d1f21, #ececea);
+  --soft: light-dark(#5c6064, #a9adb1);
+  --line: light-dark(#c6c8c9, #44474b);
+  --accent: light-dark(#1f5f8b, #7cc0ec);
+  --fabric: light-dark(#a9adb0, #5b5f64);
+  --error: light-dark(#b3261e, #ff9d94);
+}
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; }
+body {
+  margin: 0; display: grid; grid-template-columns: 300px 1fr;
+  background: var(--ground); color: var(--ink); font: 15px/1.45 system-ui, sans-serif;
+}
+aside {
+  display: flex; flex-direction: column; gap: 16px; padding: 20px;
+  background: var(--panel); border-right: 1px solid var(--line); overflow-y: auto;
+}
+h1 { margin: 0; font-size: 20px; }
+p { margin: 0; }
+aside label { display: grid; gap: 4px; color: var(--soft); font-size: 14px; }
+input, select, button { font: inherit; color: var(--ink); }
+input[type=number], select {
+  width: 100%; min-height: 36px; padding: 4px 8px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 4px;
+}
+.unit { display: flex; align-items: center; gap: 6px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-top: 12px; }
+.file input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.file span {
+  padding: 10px; border: 1px dashed var(--soft); border-radius: 4px;
+  color: var(--ink); cursor: pointer; overflow-wrap: anywhere;
+}
+.file:hover span, body.dropping .file span { border-color: var(--accent); }
+.file:focus-within span { outline: 2px solid var(--accent); }
+button {
+  min-height: 36px; padding: 4px 12px; cursor: pointer;
+  background: transparent; border: 1px solid var(--line); border-radius: 4px;
+}
+button:disabled { opacity: .5; cursor: default; }
+#download { background: var(--accent); border-color: var(--accent); color: var(--panel); min-height: 42px; font-weight: 600; }
+#cancel { display: none; }
+.busy #cancel { display: block; }
+button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+#steps { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 14px; }
+#steps li { padding-left: 26px; position: relative; color: var(--soft); }
+#steps li::before {
+  content: ""; position: absolute; left: 2px; top: 3px; width: 14px; height: 14px;
+  display: grid; place-content: center; font-weight: 700; line-height: 1;
+  border: 2px solid var(--line); border-radius: 50%;
+}
+#steps .active { color: var(--ink); font-weight: 600; }
+#steps .active::before { border-color: var(--accent) var(--line) var(--line); animation: turn .8s linear infinite; }
+#steps .done::before { content: "✓"; border-color: transparent; color: var(--accent); }
+#steps .failed { color: var(--error); }
+#steps .failed::before { content: "✕"; border-color: transparent; }
+@keyframes turn { to { transform: rotate(1turn); } }
+.busy #layer-cover { filter: opacity(.35); }
+@media (prefers-reduced-motion: reduce) {
+  #steps .active::before { animation-duration: 4s; }
+  #layer-missing { animation: none; }
+}
+.error { color: var(--error); }
+summary { cursor: pointer; }
+details > :not(summary) { margin-top: 10px; }
+.hint { color: var(--soft); font-size: 13px; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+th, td { padding: 3px 0; text-align: right; border-bottom: 1px solid var(--line); }
+th:first-child, td:first-child { text-align: left; overflow-wrap: anywhere; }
+main { display: grid; grid-template-rows: 1fr auto; height: 100vh; }
+#view { width: 100%; height: 100%; min-height: 0; cursor: grab; touch-action: none; }
+#view.measuring { cursor: crosshair; }
+nav {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; padding: 10px 16px;
+  background: var(--panel); border-top: 1px solid var(--line);
+}
+nav label { display: flex; align-items: center; gap: 6px; }
+
+/* Maße in mm, außer bei non-scaling-stroke: dort Bildschirmpixel. */
+#view path { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+#page { fill: var(--fabric); }
+#layer-cover path { stroke-width: .3; }
+/* Etwas breiter als der Faden, damit normale Abstände zwischen den Stichen nicht als Lücke gelten. */
+#uncovered-stitches path { stroke-width: .5; stroke: black; }
+#layer-missing { animation: pulse 1s ease-in-out infinite alternate; }  /* fällt auch auf roten Motiven auf */
+@keyframes pulse { to { opacity: .25; } }
+#layer-underlay path { stroke-width: 1.5px; stroke: #1ec8b0; vector-effect: non-scaling-stroke; }
+#layer-jumps path { stroke-width: 1.5px; stroke: #ff00c8; stroke-dasharray: 5 4; vector-effect: non-scaling-stroke; }
+#layer-points path { stroke-width: 4px; stroke: #111; vector-effect: non-scaling-stroke; }
+#layer-foreign path { stroke-width: 1.5px; stroke: #2b50ff; vector-effect: non-scaling-stroke; }
+#ruler path { stroke-width: 2.5px; stroke: #ffe600; vector-effect: non-scaling-stroke; }
+
+@media (max-width: 720px) {
+  body { grid-template-columns: 1fr; height: auto; }
+  aside { border-right: 0; }
+  main { height: 80vh; }
+}

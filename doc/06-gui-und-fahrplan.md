@@ -14,8 +14,8 @@ andere hat einen brauchbaren Standard.
 | > Experte            |                                     |
 |                      |                                     |
 | 2 Warnungen          +-------------------------------------+
-| [ PES herunterladen ]| [x]Soll [x]Stiche [x]Zwilling       |
-|                      | [ ]Abweichung       Zoom            |
+| [ PES herunterladen ]| Vorlage --o-- Stiche  [x]Zwilling   |
+|                      | [ ]Fehlende Stellen   Zoom          |
 +----------------------+-------------------------------------+
 ```
 
@@ -30,6 +30,7 @@ andere hat einen brauchbaren Standard.
 - Zwilling mit Angabe „geschätzt“ oder „gemessen“.
 - Warnungen in Alltagssprache mit Lösung, höchstens drei auf einmal, die wichtigste
   zuerst.
+- Arbeitsschritte mit Fortschritt sind immer sichtbar.
 - Kalibrieren als eigener Knopf: Platte herunterladen, sticken, Werte eintragen.
 - Warnungen sperren den Download nicht, Fehler schon.
 - Beim Herunterladen dazu: Stickzettel mit Farbfolge, Nadel, Vlies, Folie, Tempo und
@@ -46,8 +47,8 @@ andere hat einen brauchbaren Standard.
 
 | Schritt | Aufgabe | Fertig, wenn |
 |---|---|---|
-| 0 Schnittstelle | Ink/Stitch 3.3.0 mit kleiner Testdatei als Python-Code aufrufen | Liste unten abgehakt |
-| 1 Betrachter | SVG und beliebige PES übereinanderlegen, Nadelbreiten messen (Stufe 0) | Fehler einer fremden Stickdatei sichtbar werden |
+| 0 Schnittstelle | Ink/Stitch 3.3.0 mit kleiner Testdatei als Python-Code aufrufen | erledigt, siehe unten |
+| 1 Betrachter | SVG und beliebige PES übereinanderlegen, Nadelbreiten messen (Stufe 0) | erledigt am 28.12.2026: Ebenen, Messen, Vergleich mit anderer Stickdatei |
 | 2 Referenz | [Testmotiv](../beispiele/truestitch.svg) als Satinspalten, Stiche aus Ink/Stitch; Stichplan mit Lagen | gestickt und mit dem Soll verglichen |
 | 3 Kalibrierung | Platte A (16 Balken) zweimal, Tabelle, Platte B | alle Balken von Platte B höchstens 0,2 mm daneben, oder Grund bekannt |
 | 4 GUI | Hochladen, Profil, Prüfung, Ebenen, Download | Testmotiv komplett über die GUI erzeugbar |
@@ -59,22 +60,23 @@ weiterverwendet, nicht weggeworfen.
 Der Betrachter kommt früh, weil sich damit Fehler in der Datei von Verzug auf dem
 Stoff unterscheiden lassen.
 
-## Schritt 0: Ink/Stitch-Schnittstelle nachweisen
+## Schritt 0: Ink/Stitch-Schnittstelle, erledigt am 28.12.2026
 
-Größtes technisches Risiko, braucht weder Maschine noch Logo. Testdatei: zwei
-Satinrechtecke (Mittellinie, Kontur), eine Füllfläche, eine Lücke unter 3 mm, ein
-Schnitt, ein Farbwechsel.
+Testdatei: [schnittstelle.svg](../tests/daten/schnittstelle.svg) mit zwei Satinbalken
+(Unterlage Mittellinie und Kontur), Füllfläche, Lücke unter 3 mm, Schnitt und Farbwechsel.
+Die [Tests](../tests/test_schnittstelle.py) laufen vor jedem Commit.
 
-- [ ] Ink/Stitch 3.3.0 als Python-Code aufrufbar, Version von pystitch notiert
-- [ ] Objekt-ID bis in den Stichplan verfolgbar
-- [ ] Unterlage und Deckstiche unterscheidbar
-- [ ] JSON und PES aus demselben Stichplan
-- [ ] normalisierter Vergleich mit der zurückgelesenen PES besteht
-- [ ] Umrechnung SVG → mm → PES nachvollzogen
-- [ ] zweimal exportiert, gleiches Ergebnis
-- [ ] Laufzeit gemessen
+- [x] Ink/Stitch 3.3.0 als Python-Code aufrufbar, mit pystitch 1.0.0
+- [x] Objekt-ID bis in den Stichplan verfolgbar
+- [x] Unterlage und Deckstiche unterscheidbar
+- [x] JSON und PES aus demselben Stichplan
+- [x] normalisierter Vergleich mit der zurückgelesenen PES besteht
+- [x] Umrechnung SVG → mm → PES nachvollzogen
+- [x] zweimal exportiert, gleiches Ergebnis
+- [x] Laufzeit: Testmotiv 0,2 s, einmalig 0,2 s zum Laden
 
-Schritt 0 und 1 sind unabhängig und können parallel laufen.
+Belegt ist damit, dass die Datei dem Plan entspricht. Wie sie auf Stoff aussieht, zeigt
+erst Schritt 2.
 
 ## Das Testmotiv
 

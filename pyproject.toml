@@ -1,0 +1,68 @@
+[project]
+name = "truestitch"
+version = "0.0.1"
+description = "SVG zu optimierten Stickdateien für die Brother Innov-is 880 E"
+readme = "README.md"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.12"
+
+# Untergrenzen wie in der uv.lock von Ink/Stitch v3.3.0. pystitch ist fest, es schreibt die PES.
+# inkex und Ink/Stitch selbst holt truestitch/download.py.
+dependencies = [
+    "certifi",
+    "colormath2>=3.0.3",
+    "cssselect>=1.2",
+    "diskcache>=5.6.3",
+    "fastapi>=0.170.1",
+    "lxml>=5.4",
+    "networkx>=3.6",
+    "numpy>=2.2.6",
+    "pillow",
+    "platformdirs>=4.9",
+    "pystitch==1.0.0",
+    "shapely>=2.1.2",
+    "tinycss2>=1.0.1",
+    "trimesh>=4.12",
+    "uvicorn",
+]
+
+[project.scripts]
+truestitch = "truestitch.__main__:main"
+
+[dependency-groups]
+dev = [
+    "httpx",
+    "mypy",
+    "pre-commit",
+    "pytest",
+    "ruff",
+    "types-shapely",
+]
+programm = ["pyinstaller"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["truestitch"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"profile" = "truestitch/profile"
+"beispiele" = "truestitch/beispiele"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecated"]
+
+[tool.ruff]
+line-length = 120
+
+[tool.ruff.lint]
+extend-select = ["I", "UP", "B"]
+
+[tool.mypy]
+strict = true
+exclude = ["^\\.venv/"]

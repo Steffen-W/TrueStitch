@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width">
+  <title>TrueStitch</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" type="module"></script>
+</head>
+<body>
+  <aside>
+    <h1>TrueStitch</h1>
+
+    <label class="file">Vorlage (SVG)
+      <input type="file" id="svg-file" accept=".svg">
+      <span id="svg-name">Datei wählen oder hineinziehen</span>
+    </label>
+    <label>Breite der Zeichenfläche
+      <span class="unit"><input type="number" id="width" min="1" step="any"> mm</span>
+      <span class="hint">Leer lassen für die Größe aus der SVG. Die Größe des Motivs steht unten.</span>
+    </label>
+    <label>Stoff <select id="material"></select></label>
+
+    <ol id="steps">
+      <li data-step="check">Vorlage prüfen</li>
+      <li data-step="stitches">Stiche berechnen <span id="count"></span></li>
+      <li data-step="pes">Stickdatei schreiben und kontrollieren</li>
+    </ol>
+    <p id="message" role="status"></p>
+    <button id="cancel">Abbrechen</button>
+    <button id="download" disabled>PES herunterladen</button>
+
+    <details>
+      <summary>Andere Stickdatei vergleichen</summary>
+      <label class="file">Stickdatei
+        <input type="file" id="foreign-file" accept=".pes,.dst,.exp,.jef,.vp3">
+        <span id="foreign-name">PES, DST, EXP, JEF oder VP3</span>
+      </label>
+      <div class="pair">
+        <label>nach rechts <span class="unit"><input type="number" id="shift-x" value="0" step="0.5"> mm</span></label>
+        <label>nach unten <span class="unit"><input type="number" id="shift-y" value="0" step="0.5"> mm</span></label>
+      </div>
+      <p class="hint">Stickdateien kennen ihre Lage in der Vorlage nicht. Sie werden mittig ausgerichtet.</p>
+    </details>
+
+    <details>
+      <summary>Breiten je Form</summary>
+      <table>
+        <thead><tr><th>Form</th><th>Soll</th><th>Nadel</th></tr></thead>
+        <tbody id="objects"></tbody>
+      </table>
+      <p class="hint">Die Nadelbreite ist größer, weil der Faden den Stoff zusammenzieht. Die Zugabe ist geschätzt.</p>
+    </details>
+  </aside>
+
+  <main>
+    <svg id="view" role="img" aria-label="Vorlage und Stiche übereinander">
+      <defs>
+        <filter id="red" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
+          <feColorMatrix values="0 0 0 0 1  0 0 0 0 .1  0 0 0 0 .1  0 0 0 1 0"/>
+        </filter>
+        <mask id="uncovered" x="0" y="0" maskUnits="userSpaceOnUse">
+          <rect id="uncovered-page" fill="white"/>
+          <g id="uncovered-stitches"></g>
+        </mask>
+      </defs>
+      <rect id="page"/>
+      <image id="layer-source"/>
+      <g id="layer-underlay"></g>
+      <g id="layer-cover"></g>
+      <g id="layer-missing" mask="url(#uncovered)"><image id="missing-source" filter="url(#red)"/></g>
+      <g id="layer-jumps"></g>
+      <g id="layer-points"></g>
+      <g id="layer-foreign"></g>
+      <g id="ruler"></g>
+    </svg>
+    <nav>
+      <label>Vorlage <input type="range" id="blend" min="0" max="100" value="50" aria-label="Von Vorlage zu Stichen überblenden"> Stiche</label>
+      <label title="Rot: Teile der Vorlage, die voraussichtlich kein Faden bedeckt. Gerechnet mit 0,5 mm breitem Faden"><input type="checkbox" data-layer="missing"> Fehlende Stellen</label>
+      <label><input type="checkbox" data-layer="underlay"> Unterlage</label>
+      <label><input type="checkbox" data-layer="jumps"> Sprünge</label>
+      <label><input type="checkbox" data-layer="points"> Einstiche</label>
+      <label hidden><input type="checkbox" data-layer="foreign" checked> Andere Datei</label>
+      <button id="measure" aria-pressed="false">Messen</button>
+      <button id="fit">Ganzes Motiv zeigen</button>
+      <output id="distance"></output>
+    </nav>
+  </main>
+</body>
+</html>

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:inkstitch="http://inkstitch.org/namespace"
+     width="40mm" height="30mm" viewBox="0 0 40 30">
+  <!-- Schmaler Satin: Unterlage Mittellinie. Zur nächsten Form sind es weniger als 3 mm. -->
+  <path id="satin_schmal" d="M 5 5 V 15" fill="none" stroke="#d02020" stroke-width="1.6"/>
+  <!-- Breiterer Satin: Unterlage Kontur. Danach wird der Faden geschnitten. -->
+  <path id="satin_breit" d="M 9 15 V 5" fill="none" stroke="#d02020" stroke-width="3" inkstitch:trim_after="true"/>
+  <!-- Farbwechsel und Füllfläche. -->
+  <rect id="flaeche" x="20" y="5" width="12" height="10" fill="#2040c0"/>
+</svg>

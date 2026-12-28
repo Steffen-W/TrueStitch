@@ -6,7 +6,7 @@
     "name": "inkstitch",
     "version": "3.3.0",
     "svg_version": 4,
-    "pystitch_version": null
+    "pystitch_version": "1.0.0"
   },
   "stitch_type_by_width_mm": {
     "running_below": 1.0,
