@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Eigenes Testmotiv von TrueStitch. 1 Einheit = 1 mm. -->
+<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="32mm" viewBox="0 0 60 32">
+  <title>TrueStitch Testmotiv</title>
+  <g id="garn" fill="none" stroke="#e4572e">
+    <g stroke-width="1.6">
+      <path id="wicklung_1" d="M5 10.5 L19 7.5"/>
+      <path id="wicklung_2" d="M5 13.7 L19 10.7"/>
+      <path id="wicklung_3" d="M5 16.9 L19 13.9"/>
+      <path id="wicklung_4" d="M5 20.1 L19 17.1"/>
+      <path id="wicklung_5" d="M5 23.3 L19 20.3"/>
+    </g>
+    <path id="faden" stroke-width="0.4" d="M19 20.3 C22 30 40 31.5 51 28.5 C61 25.5 60 11 56 7"/>
+  </g>
+  <g id="form" fill="none" stroke="#f4efe6">
+    <path id="spule_oben" stroke-width="3" d="M2 4 H22"/>
+    <path id="spule_unten" stroke-width="3" d="M2 27 H22"/>
+    <path id="t_balken" stroke-width="2.4" d="M25.5 6.5 H37"/>
+    <path id="t_stamm" stroke-width="2.4" d="M31.25 6.5 V24"/>
+    <path id="s" stroke-width="2.4" d="M49.5 9.8 C49.5 5.2 39.8 5 39.8 10.4 C39.8 15.8 49.5 14.4 49.5 19.8 C49.5 25.2 39.8 25 39.8 20.4"/>
+    <ellipse id="nadel_oehr" stroke-width="1" cx="56" cy="7" rx="1.3" ry="2.6"/>
+    <path id="nadel_schaft" stroke-width="1.2" d="M56 9.6 V25"/>
+  </g>
+</svg>

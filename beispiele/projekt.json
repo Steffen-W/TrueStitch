@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "example": true,
+  "source": {
+    "file": "truestitch.svg",
+    "sha256": null,
+    "target_width_mm": 60.0,
+    "svg_to_mm": [
+      1,
+      0,
+      0,
+      1,
+      0,
+      0
+    ]
+  },
+  "profiles": {
+    "machine": "brother_nv880e",
+    "material": "tshirt_jersey",
+    "digitizing": "standard",
+    "calibration": null
+  },
+  "fabric_color": "#1f3d36",
+  "topping_used": false,
+  "placement": {
+    "hoop": "100x100",
+    "rotation_deg": 0,
+    "fabric_grain_angle_deg": 90
+  },
+  "objects": [
+    {
+      "id": "nadel_schaft",
+      "source_id": "nadel_schaft",
+      "type": "satin",
+      "color": "#f4efe6",
+      "target_width_mm": 1.2,
+      "column_angle_deg": 90,
+      "stitch_angle_deg": 0,
+      "underlay": [
+        "center_walk"
+      ],
+      "pull_comp_mm_per_side": 0.2,
+      "pull_comp_source": "fallback",
+      "may_overlap": [
+        "nadel_oehr"
+      ],
+      "sequence": 1
+    },
+    {
+      "id": "t_balken",
+      "source_id": "t_balken",
+      "type": "satin",
+      "color": "#f4efe6",
+      "target_width_mm": 2.4,
+      "column_angle_deg": 0,
+      "stitch_angle_deg": 90,
+      "underlay": [
+        "contour"
+      ],
+      "pull_comp_mm_per_side": 0.29,
+      "pull_comp_source": "fallback",
+      "may_overlap": [
+        "t_stamm"
+      ],
+      "sequence": 2
+    }
+  ]
+}

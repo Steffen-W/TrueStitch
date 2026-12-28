@@ -1,0 +1,53 @@
+{
+  "schema_version": 1,
+  "id": "standard",
+  "status": "startwert",
+  "engine": {
+    "name": "inkstitch",
+    "version": "3.3.0",
+    "svg_version": 4,
+    "pystitch_version": null
+  },
+  "stitch_type_by_width_mm": {
+    "running_below": 1.0,
+    "satin_up_to": 6.0
+  },
+  "satin": {
+    "zigzag_spacing_mm": 0.4
+  },
+  "fill": {
+    "max_stitch_length_mm": 4.0,
+    "light_on_dark_max_spacing_mm": 0.25
+  },
+  "running": {
+    "stitch_length_mm": 2.0
+  },
+  "object_overlap_mm": 0.3,
+  "min_jump_stitch_length_mm": 0.5,
+  "underlay_by_target_width": [
+    {
+      "below_mm": 2.0,
+      "layers": [
+        "center_walk"
+      ]
+    },
+    {
+      "below_mm": 4.0,
+      "layers": [
+        "contour"
+      ]
+    },
+    {
+      "below_mm": null,
+      "layers": [
+        "contour",
+        "zigzag"
+      ]
+    }
+  ],
+  "underlay": {
+    "contour_inset_mm": 0.4,
+    "zigzag_spacing_mm": 3.0,
+    "zigzag_max_stitch_length_mm": 4.0
+  }
+}

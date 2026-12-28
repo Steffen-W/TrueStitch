@@ -1,0 +1,34 @@
+{
+  "schema_version": 1,
+  "status": "startwert",
+  "error": [
+    "outside_hoop",
+    "pattern_too_large",
+    "export_mismatch",
+    "object_without_stitches"
+  ],
+  "warning": {
+    "cover_layers_max": 2,
+    "thread_coverage_max": null,
+    "penetrations": {
+      "max_count": 3,
+      "radius_mm": 0.2,
+      "ignore_lock_stitches": true
+    },
+    "satin_target_width_min_mm": 1.0,
+    "stitch_length_max_mm": 12.1,
+    "needle_gap_min_mm": 0.4,
+    "predicted_counter_min_mm": 0.5,
+    "capital_height_min_mm": 5.0,
+    "hoop_margin_min_mm": 3.0,
+    "visible_travel_max_mm": 1.0,
+    "satin_unsplit_needle_width_max_mm": 7.0,
+    "comp_variation_max_mm": 0.1,
+    "filename_not_recommended": true
+  },
+  "hint": {
+    "stitch_count": 25000,
+    "jump_count": null,
+    "avoidable_color_changes": true
+  }
+}

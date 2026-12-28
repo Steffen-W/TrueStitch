@@ -1,0 +1,5 @@
+# Fremde Dokumente nur lokal, nachladbar mit referenz/laden.sh
+referenz/*.pdf
+
+# Eigene und fremde Motive, Stickdateien, Fotos: nie veröffentlichen
+privat/

@@ -1,0 +1,166 @@
+{
+  "schema_version": 2,
+  "id": "beispiel",
+  "example": true,
+  "note": "ERFUNDENE Zahlen, nur zum Testen des Codes. Nicht zum Sticken verwenden.",
+  "date": null,
+  "conditions": {
+    "machine": "brother_nv880e",
+    "material": {
+      "id": "tshirt_jersey",
+      "fabric": {
+        "gsm": null,
+        "stretch": true
+      },
+      "stabilizer": {
+        "type": "cutaway",
+        "gsm": null,
+        "layers": 1
+      },
+      "topping": "optional",
+      "thread": {
+        "type": "polyester_40wt",
+        "product": null
+      },
+      "bobbin_thread": "90wt",
+      "needle": {
+        "size": "75/11",
+        "type": null
+      },
+      "upper_tension": null,
+      "speed_spm": 500
+    },
+    "engine": {
+      "name": "inkstitch",
+      "version": "3.3.0",
+      "svg_version": 4,
+      "pystitch_version": null
+    },
+    "satin": {
+      "zigzag_spacing_mm": 0.4
+    },
+    "underlay": {
+      "contour_inset_mm": 0.4,
+      "zigzag_spacing_mm": 3.0,
+      "zigzag_max_stitch_length_mm": 4.0
+    }
+  },
+  "satin_width": [
+    {
+      "underlay": [
+        "center_walk"
+      ],
+      "column_to_grain_deg": 0,
+      "points": [
+        {
+          "needle_width_mm": 1.0,
+          "deviation_mm": -0.13,
+          "hoopings": 2
+        },
+        {
+          "needle_width_mm": 1.5,
+          "deviation_mm": -0.155,
+          "hoopings": 2
+        },
+        {
+          "needle_width_mm": 2.0,
+          "deviation_mm": -0.18,
+          "hoopings": 2
+        },
+        {
+          "needle_width_mm": 2.5,
+          "deviation_mm": -0.205,
+          "hoopings": 2
+        }
+      ]
+    },
+    {
+      "underlay": [
+        "center_walk"
+      ],
+      "column_to_grain_deg": 90,
+      "points": [
+        {
+          "needle_width_mm": 1.0,
+          "deviation_mm": -0.18,
+          "hoopings": 2
+        },
+        {
+          "needle_width_mm": 1.5,
+          "deviation_mm": -0.205,
+          "hoopings": 2
+        },
+        {
+          "needle_width_mm": 2.0,
+          "deviation_mm": -0.23,
+          "hoopings": 2
+        },
+        {
+          "needle_width_mm": 2.5,
+          "deviation_mm": -0.255,
+          "hoopings": 2
+        }
+      ]
+    },
+    {
+      "underlay": [
+        "contour"
+      ],
+      "column_to_grain_deg": 0,
+      "points": [
+        {
+          "needle_width_mm": 2.0,
+          "deviation_mm": -0.16,
+          "hoopings": 2
+        },
+        {
+          "needle_width_mm": 3.0,
+          "deviation_mm": -0.21,
+          "hoopings": 2
+        },
+        {
+          "needle_width_mm": 4.0,
+          "deviation_mm": -0.26,
+          "hoopings": 2
+        },
+        {
+          "needle_width_mm": 5.0,
+          "deviation_mm": -0.31,
+          "hoopings": 2
+        }
+      ]
+    },
+    {
+      "underlay": [
+        "contour"
+      ],
+      "column_to_grain_deg": 90,
+      "points": [
+        {
+          "needle_width_mm": 2.0,
+          "deviation_mm": -0.21,
+          "hoopings": 2
+        },
+        {
+          "needle_width_mm": 3.0,
+          "deviation_mm": -0.26,
+          "hoopings": 2
+        },
+        {
+          "needle_width_mm": 4.0,
+          "deviation_mm": -0.31,
+          "hoopings": 2
+        },
+        {
+          "needle_width_mm": 5.0,
+          "deviation_mm": -0.36,
+          "hoopings": 2
+        }
+      ]
+    }
+  ],
+  "check": {
+    "max_abs_error_mm": null,
+    "date": null
+  }
+}

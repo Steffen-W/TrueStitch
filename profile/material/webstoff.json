@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "id": "webstoff",
+  "label": "Webstoff",
+  "status": "startwert",
+  "fabric": {
+    "gsm": null,
+    "stretch": false
+  },
+  "stabilizer": {
+    "type": "tearaway",
+    "gsm": null,
+    "layers": 1
+  },
+  "topping": "no",
+  "thread": {
+    "type": "polyester_40wt",
+    "product": null
+  },
+  "bobbin_thread": "90wt",
+  "needle": {
+    "size": "75/11",
+    "type": null
+  },
+  "speed_spm": 500,
+  "fill_spacing_mm": 0.25,
+  "upper_tension": null,
+  "fallback_pull_comp": [
+    {
+      "target_width_mm": 1.5,
+      "mm_per_side": 0.2
+    },
+    {
+      "target_width_mm": 3.0,
+      "mm_per_side": 0.2
+    }
+  ]
+}
