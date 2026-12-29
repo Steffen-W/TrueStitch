@@ -5,6 +5,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass
 from typing import Any, Literal
 
+from truestitch.edits import Edit, Place
 from truestitch.profiles import CompSource, StitchType
 
 Command = Literal["stitch", "jump", "trim", "color_change", "stop"]
@@ -98,11 +99,40 @@ class Skipped:
 
 
 @dataclass(frozen=True, slots=True)
+class Page:
+    """Zeichenfläche und der Versatz, der die Stiche auf ihren Ursprung oben links bringt."""
+
+    size_mm: tuple[float, float]
+    mm_per_unit: float
+    offset_mm: tuple[float, float]
+    origin: tuple[float, float]  # links und oben im viewBox
+
+
+@dataclass(frozen=True, slots=True)
+class Part:
+    """Ein zusammenhängender Teil einer Form und wie er gestickt wird. Alles in Einheiten der SVG."""
+
+    form: str
+    at: Place | None  # ein Punkt darin. None: eine Linie, sie gilt immer als Ganzes
+    kind: StitchType
+    stitch: str | None  # von Hand festgelegt, None: automatisch
+    angle_deg: float | None
+    outline: str  # SVG-Pfad
+    center: str  # Mittellinien
+    columns: tuple[str, ...]  # Umrisse der Satinspalten
+    corners: tuple[tuple[Place, Literal["joined", "split"]], ...]
+
+
+@dataclass(frozen=True, slots=True)
 class Plan:
     objects: tuple[StitchObject, ...]
     blocks: tuple[ColorBlock, ...]
     page_mm: tuple[float, float]  # Größe der Zeichenfläche, Ursprung oben links
     skipped: tuple[Skipped, ...] = ()
+    parts: tuple[Part, ...] = ()
+    units: tuple[float, float, float] = (0, 0, 1)  # links und oben im viewBox, mm je Einheit
+    edits: tuple[Edit, ...] = ()  # Nacharbeit aus der SVG
+    misfits: tuple[Skipped, ...] = ()  # was davon sich nicht umsetzen ließ
 
     def stitches(self) -> Iterator[Stitch]:
         """Alle Bewegungen in Stickreihenfolge, auch Sprünge."""
@@ -131,6 +161,9 @@ class Plan:
         return {
             "stitch_fields": ["x_mm", "y_mm", "command", "layer", "object_id"],
             "page_mm": self.page_mm,
+            "units": self.units,
+            "edits": [edit.model_dump(exclude_none=True) for edit in self.edits],
+            "parts": [asdict(part) for part in self.parts],
             "objects": [asdict(obj) for obj in self.objects],
             "blocks": blocks_to_json(self.blocks),
         }

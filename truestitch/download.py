@@ -9,6 +9,7 @@ import hashlib
 import http.client
 import io
 import ssl
+import sys
 import tempfile
 import urllib.request
 import zipfile
@@ -56,7 +57,7 @@ def engine_dir() -> Path:
     if _is_intact(target):
         return target
 
-    print("Ink/Stitch wird heruntergeladen (etwa 5 MB) ...", flush=True)
+    print("Ink/Stitch wird heruntergeladen (etwa 5 MB) ...", file=sys.stderr, flush=True)
     target.parent.mkdir(parents=True, exist_ok=True)
     # Erst vollständig daneben ablegen: Ein abgebrochener Download hinterlässt nichts Halbes.
     with tempfile.TemporaryDirectory(dir=target.parent) as folder:

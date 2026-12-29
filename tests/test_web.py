@@ -9,7 +9,7 @@ import pytest
 
 
 @pytest.mark.skipif(shutil.which("node") is None and "CI" not in os.environ, reason="Node.js fehlt")
-@pytest.mark.parametrize("name", ["names", "stitches", "twin"])
+@pytest.mark.parametrize("name", ["names", "parts", "stitches", "twin"])
 def test_page_scripts(name: str) -> None:
     script = Path(__file__).parent / f"{name}.test.mjs"
     command = ["node", "--test", str(script)]

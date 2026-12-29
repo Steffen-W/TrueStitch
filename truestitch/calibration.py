@@ -8,17 +8,19 @@ import datetime
 import hashlib
 import json
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field, replace
 from itertools import pairwise
 from pathlib import Path
 from statistics import mean
 from typing import Annotated, Any, Final, Literal
 
+import filelock
 import platformdirs
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from truestitch import plate
+from truestitch import guide, plate
 from truestitch.profiles import Profiles, Width, machine
 
 SCHEMA_VERSION: Final = 3
@@ -38,8 +40,13 @@ Status = Literal["none", "current", "outdated", "damaged"]
 _NO_CONDITION = {"schema_version", "label", "status", "fallback_pull_comp"}
 
 
-class Conflict(Exception):
+class Conflict(RuntimeError):
     """Seit dem Laden hat jemand anderes gespeichert, zum Beispiel ein zweites Fenster."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            "Inzwischen haben sich die gespeicherten Messwerte geändert, zum Beispiel in einem anderen Fenster."
+        )
 
 
 class Readings(BaseModel):
@@ -64,6 +71,26 @@ class Readings(BaseModel):
 
     def is_empty(self) -> bool:
         return self == Readings(note=self.note)
+
+    def by_name(self) -> dict[str, Any]:
+        """Jede Ablesung einzeln, mit den Namen aus ``guide.QUESTIONS``."""
+        unread: list[Mark | None] = [None] * _WEDGES
+        first, second = [*self.wedges, unread, unread][:2]
+        rows = {"wedge": first, "second_wedge": second, "control": self.control or unread[:_CONTROLS]}
+        marks = {f"{name}{number}": mark for name, row in rows.items() for number, mark in enumerate(row, 1)}
+        return self.model_dump(exclude={"wedges", "control"}) | marks
+
+    @classmethod
+    def from_names(cls, values: dict[str, Any]) -> "Readings":
+        """Umkehrung von ``by_name``. Was fehlt oder leer ist, gilt als nicht abgelesen."""
+        values = {name: value for name, value in values.items() if value not in (None, "")}
+
+        def row(name: str, count: int) -> list[Any]:
+            marks = [values.pop(f"{name}{number}", None) for number in range(1, count + 1)]
+            return [] if marks == [None] * count else marks
+
+        wedges = [marks for name in ("wedge", "second_wedge") if (marks := row(name, _WEDGES))]
+        return cls.model_validate({"wedges": wedges, "control": row("control", _CONTROLS), **values})
 
 
 class _Record(BaseModel):
@@ -95,8 +122,9 @@ def load(material: str) -> Profiles:
 
 
 def describe(material: str) -> dict[str, Any]:
-    """Stand der Kalibrierung für die Oberfläche."""
-    return load_with_state(material)[1]
+    """Stand der Kalibrierung samt Rat, für Oberfläche und Kommandozeile."""
+    state = load_with_state(material)[1]
+    return state | guide.texts(state)
 
 
 def load_with_state(material: str) -> tuple[Profiles, dict[str, Any]]:
@@ -126,39 +154,66 @@ def load_with_state(material: str) -> tuple[Profiles, dict[str, Any]]:
     return measured, state
 
 
-def save(material: str, readings: Readings, revision: str) -> None:
+def change(material: str, values: dict[str, str]) -> str:
+    """Ändert nur die genannten Ablesungen, sonst wie ``save``."""
+    profiles = Profiles.load(material)
+    with _alone(profiles):
+        stored = _stored(profiles)
+        return _save(profiles, Readings.from_names(stored.readings.by_name() | values), stored)
+
+
+def save(material: str, readings: Readings, revision: str) -> str:
     """Prüft und speichert die Ablesungen. Ohne Werte gilt wieder das geschätzte Profil.
 
     ``revision`` ist der Stand, auf dem die Eingaben beruhen. Wurde inzwischen etwas anderes gespeichert,
     bleibt es erhalten.
 
     Spätere Platten bauen auf den früheren auf. Ändert sich eine frühere, werden ihre Werte gelöscht,
-    denn sie passen nicht mehr zu dem, was gestickt wurde.
+    denn sie passen nicht mehr zu dem, was gestickt wurde. Zurück kommt dann der Grund, sonst nichts.
     """
     profiles = Profiles.load(material)
-    stored = _stored(profiles)
-    if revision != stored.revision:
-        raise Conflict
-    old = stored.readings
-    before, after = (_basis(each, _apply(profiles, each)) for each in (old, readings))
-    if old.wedges and before["wedges"] != after["wedges"]:
-        readings = readings.model_copy(update={"wedges": [], "control": []})
-    if old.control and before["control"] != after["control"]:
-        readings = readings.model_copy(update={"control": []})
-    _check(readings, profiles)
+    with _alone(profiles):
+        stored = _stored(profiles)
+        if revision != stored.revision:
+            raise Conflict
+        return _save(profiles, readings, stored)
+
+
+@contextmanager
+def _alone(profiles: Profiles) -> Iterator[None]:
+    """Hält Oberfläche und weitere Aufrufe der Kommandozeile auf, bis gespeichert ist. Sonst ginge etwas verloren."""
     path = _path(profiles)
-    record = _Record(date=datetime.date.today(), conditions=_conditions(profiles), readings=readings)
     try:
-        _replace(path, stored, None if readings == Readings() else record)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with filelock.FileLock(path.with_suffix(".lock"), timeout=10):
+            yield
+    except filelock.Timeout as error:
+        raise ValueError(
+            "Gerade speichert ein anderes Fenster oder die Kommandozeile. Bitte gleich noch einmal versuchen."
+        ) from error
     except OSError as error:
         raise ValueError(
             f"Die Messwerte lassen sich nicht in {path.parent} speichern. Ist der Speicher voll oder der Ordner gesperrt?"
         ) from error
 
 
+def _save(profiles: Profiles, readings: Readings, stored: _Stored) -> str:
+    old, given = stored.readings, readings
+    before, after = (_basis(each, _apply(profiles, each)) for each in (old, readings))
+    if old.wedges and before["wedges"] != after["wedges"]:
+        readings = readings.model_copy(update={"wedges": [], "control": []})
+    if old.control and before["control"] != after["control"]:
+        readings = readings.model_copy(update={"control": []})
+    _check(readings, profiles)
+    record = _Record(date=datetime.date.today(), conditions=_conditions(profiles), readings=readings)
+    _replace(_path(profiles), stored, None if readings == Readings() else record)
+    if readings == given:
+        return ""
+    return guide.SATIN_CHANGED if before["wedges"] != after["wedges"] else guide.WIDTH_CHANGED
+
+
 def _replace(path: Path, stored: _Stored, record: _Record | None) -> None:
     """Fasst das Alte erst an, wenn das Neue sicher geschrieben ist."""
-    path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".truestitch-", dir=path.parent) as drafts:
         draft = Path(drafts) / path.name
         if record is not None:

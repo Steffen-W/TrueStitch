@@ -1,5 +1,6 @@
 """SVG -> Stichplan und PES, beides aus demselben Durchlauf von Ink/Stitch."""
 
+import copy
 import math
 import tempfile
 from collections.abc import Callable, Mapping
@@ -7,21 +8,25 @@ from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any
+from typing import Any, Literal
 
-from shapely import Polygon
+import numpy as np
+import shapely
+from shapely import LineString, Point, Polygon
 from shapely.errors import ShapelyError
 
 from truestitch import columns, inkstitch
 from truestitch.check import compare
-from truestitch.columns import Column
-from truestitch.drawing import Drawing, Extent, Page, column_to_grain_deg, load
+from truestitch.drawing import Drawing, Extent, column_to_grain_deg, load, reverse
 from truestitch.drawing import width_mm as stroke_width_mm
+from truestitch.edits import Stitching
+from truestitch.order import Form, arrange
 from truestitch.plan import (
     Bounds,
     ColorBlock,
     Command,
     Layer,
+    Page,
     Plan,
     Stitch,
     StitchObject,
@@ -39,12 +44,19 @@ MAX_COLORS = 64  # so viele Garne hat die Palette einer PES
 # eine Kompensation gesetzt ist, in Teilen des Reihenabstands (adjust_shape_for_pull_compensation).
 _FILL_BORDER = 0.4
 _LARGEST_COMP_MM = 2  # so viel wächst ein Motiv höchstens durch die Zugabe, beide Seiten zusammen
+_TOUCHING_MM = 0.5  # Formen mit weniger Abstand berühren sich auf dem Stoff und behalten ihre Reihenfolge
 _LEAST_MM = 0.001  # schaltet den Rand ein, ohne selbst etwas beizutragen
+
+# Kleinste und größte Breite und höchster Fehler, wenn jemand ausdrücklich Satin wünscht
+_WIDEST_LIMITS = (0.5, 9.0, 0.3)
 
 _OBJECT_TAG = "truestitch:"
 _UNDERLAY_TAGS = {"satin_column_underlay", "fill_underlay"}
 _SATIN_COVER_TAGS = {"satin_column_edge", "satin_split_stitch"}
 _UNDERLAY_LAYERS = ("center_walk", "contour", "zigzag")
+
+# Unmarkierte Stiche aller Formen des letzten Motivs, damit nach einer Änderung nur neu gerechnet wird, was sie betrifft.
+_finished: dict[tuple[object, ...], list[Any]] = {}
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,10 +96,13 @@ def digitize(
     ``variants`` gibt einzelnen Formen andere Profile, wie es die Testplatten brauchen.
     """
     engine = inkstitch.load()
-    limits = profiles.narrow_areas()
+    narrow = profiles.narrow_areas()
     largest_mm = machine()["max_pattern_mm"]
 
-    def find_columns(area: Polygon) -> list[Column] | None:
+    def find_columns(
+        area: Polygon, wanted: Literal["satin", "running"] | None, corners: list[columns.Corner]
+    ) -> columns.Layout | None:
+        limits = _WIDEST_LIMITS if wanted else narrow
         if limits is None or variants:  # auf den Testplatten liegt die Stichart fest
             return None
         width, height = Bounds(*area.bounds).size
@@ -95,7 +110,7 @@ def digitize(
         if _is_too_large((width - ends, height - ends), largest_mm):  # die Suche bräuchte sehr viel Zeit und Speicher
             return None
         try:
-            return columns.find(area, *limits)
+            return columns.line(area) if wanted == "running" else columns.find(area, *limits, corners)
         except (ArithmeticError, LookupError, ValueError, ShapelyError):  # ausgefallene Form, als Fläche geht sie
             return None
 
@@ -109,7 +124,8 @@ def digitize(
     prepared: list[tuple[Any, StitchObject]] = []
     for node in drawing.nodes:
         try:
-            obj = _prepare(node, variants.get(node.get_id(), profiles))
+            name = node.get_id()
+            obj = _prepare(node, variants.get(name, profiles), name in drawing.columns, drawing.wishes.get(name))
         except UnstitchableError as error:
             drawing.skip(node, error, prepared[-1][0] if prepared else None)
             continue
@@ -129,6 +145,8 @@ def digitize(
 
     # Erst nach dem Setzen der Attribute neu lesen, denn sie bestimmen die Stichart.
     elements = engine.elements.nodes_to_elements([node for node, _ in prepared])
+    if not variants:  # die Testplatten sind schon geordnet
+        elements, objects = _arrange(elements, objects, drawing)
     raw_plan, stitched = _stitch(elements, metadata, drawing, report)
     if variants and drawing.skipped:
         raise ValueError(f"Die Testplatte ist nicht vollständig. {drawing.skipped[0].problem}")
@@ -139,6 +157,10 @@ def digitize(
         _convert(raw_plan, satins, drawing.page),
         drawing.page.size_mm,
         tuple(drawing.skipped),
+        tuple(drawing.rework.parts),
+        (*drawing.page.origin, drawing.page.mm_per_unit),
+        tuple(drawing.rework.edits),
+        tuple(drawing.rework.misfits),
     )
     check_size(bounds(plan.stitches()).size)  # auch Sprünge müssen in den Rahmen passen
     return Result(plan, drawing.svg, raw_plan)
@@ -191,7 +213,7 @@ def _fitting_width(
         )
 
     def stitchable(scale: float) -> list[Extent]:
-        return [extent for extent in extents if profiles.stitch_type(extent.line_mm * scale) != "fill"]
+        return [e for e in extents if e.is_chosen or profiles.stitch_type(e.line_mm * scale) != "fill"]
 
     width = fitting(size_mm) if stitchable(1) else math.floor(page_mm)
     while width:
@@ -206,7 +228,7 @@ def _fitting_width(
     return width or None  # unter 1 mm ist die Seite winzig gegen die Zeichnung
 
 
-def _prepare(node: Any, profiles: Profiles) -> StitchObject:
+def _prepare(node: Any, profiles: Profiles, is_column: bool, wish: Stitching | None) -> StitchObject:
     """Legt Stichart, Unterlage und Kompensation fest und schreibt sie als Attribute an die Form."""
     engine = inkstitch.load()
     element = engine.elements.EmbroideryElement(node)
@@ -223,7 +245,7 @@ def _prepare(node: Any, profiles: Profiles) -> StitchObject:
         underlay = ["fill"] if digitizing["fill"]["underlay"] else []
         attributes |= {
             "row_spacing_mm": row_spacing,
-            "angle": digitizing["fill"]["angle_deg"],
+            "angle": digitizing["fill"]["angle_deg"] if wish is None or wish.angle_deg is None else wish.angle_deg,
             "max_stitch_length_mm": digitizing["fill"]["max_stitch_length_mm"],
             "pull_compensation_mm": max(
                 comp.mm_per_side - _FILL_BORDER * row_spacing, _LEAST_MM if comp.mm_per_side else 0
@@ -233,7 +255,9 @@ def _prepare(node: Any, profiles: Profiles) -> StitchObject:
     else:
         color = element.stroke_color
         width = stroke_width_mm(node)
-        kind = profiles.stitch_type(width)
+        kind = "satin" if is_column else profiles.stitch_type(width)
+        if wish and (wish.stitch == "satin" or wish.stitch == "running"):
+            kind = wish.stitch
         if kind == "fill":
             raise UnstitchableError(
                 "Eine Linie ist zu breit für Satin.",
@@ -243,6 +267,7 @@ def _prepare(node: Any, profiles: Profiles) -> StitchObject:
             attributes |= {
                 "stroke_method": "running_stitch",
                 "running_stitch_length_mm": digitizing["running"]["stitch_length_mm"],
+                "running_stitch_tolerance_mm": digitizing["running"]["tolerance_mm"],
             }
         else:
             # Nur Messwerte hängen von der Richtung ab.
@@ -287,18 +312,59 @@ def _achievable(comp: Compensation, row_spacing_mm: float) -> Compensation:
     return replace(comp, mm_per_side=round(border, 4) if comp.mm_per_side > border / 2 else 0)
 
 
+def _arrange(
+    elements: list[Any], objects: list[StitchObject], drawing: Drawing
+) -> tuple[list[Any], list[StitchObject]]:
+    """Bringt die Formen in eine Reihenfolge mit kurzen Sprüngen und dreht Linien passend um."""
+    engine = inkstitch.load()
+    forms = [
+        _form(element, obj, drawing.sources[obj.id], engine.pixels_per_mm)
+        for element, obj in zip(elements, objects, strict=True)
+    ]
+    sequence = arrange(forms, _TOUCHING_MM * engine.pixels_per_mm)
+    for index, is_reversed in sequence:
+        if is_reversed:
+            elements[index] = engine.elements.nodes_to_elements([reverse(elements[index].node)])[0]
+    return [elements[index] for index, _ in sequence], [objects[index] for index, _ in sequence]
+
+
+def _form(element: Any, obj: StitchObject, source: str, pixels_per_mm: float) -> Form:
+    is_last = element.trim_after or element.stop_after
+    if obj.type == "running":
+        line = element.as_multi_line_string()
+        points = shapely.get_coordinates(element.as_multi_line_string(False))  # beschnitten vielleicht leer
+        return Form(source, obj.color, line, Point(points[0]), Point(points[-1]), is_last)
+    shape = element.shape
+    if obj.type == "satin":  # von Kante zu Kante wie die Deckstiche; beginnen und enden kann sie überall
+        try:
+            rails = [shapely.get_coordinates(rail) for rail in element.compensated_shape.geoms]
+            cover = LineString(np.stack(rails, axis=1).reshape(-1, 2))
+        except (ArithmeticError, LookupError, ValueError, ShapelyError):  # lässt sich nicht sticken und fehlt später
+            cover = shape
+    else:
+        cover = shape.buffer(obj.pull_comp_mm_per_side * pixels_per_mm)
+    ends = shape.simplify(_TOUCHING_MM * pixels_per_mm)
+    return Form(source, obj.color, cover, ends, ends, is_last)
+
+
 def _stitch(elements: list[Any], metadata: Any, drawing: Drawing, report: Report) -> tuple[Any, set[str]]:
     """Wie ``elements_to_stitch_groups`` in Ink/Stitch, markiert aber jeden Stich mit seinem Objekt.
 
     Dazu die IDs der gestickten Formen. Woran Ink/Stitch scheitert, wird ausgelassen.
     """
+    global _finished
     groups: list[Any] = []
     stitched = set()
+    finished: dict[tuple[object, ...], list[Any]] = {}
+    limits = metadata["collapse_len_mm"], metadata["min_stitch_len_mm"]
     for done, (element, following) in enumerate(zip(elements, [*elements[1:], None], strict=True)):
         report("stitches", done, len(elements))
         name = element.node.get_id()
+        previous = groups[-1] if groups and element.uses_previous_stitch() else None
         try:
-            new = element.embroider(groups[-1] if groups else None, following)
+            key = limits, previous and previous.stitches[-1].as_tuple(), *_state(element, following)
+            finished[key] = _finished.get(key) or element.embroider(previous, following)
+            new = [_copy(group) for group in finished[key]]
         except (inkstitch.load().error, SystemExit):  # so meldet Ink/Stitch Fehler an Inkscape
             new = []
         if not any(group.stitches for group in new):
@@ -314,11 +380,29 @@ def _stitch(elements: list[Any], metadata: Any, drawing: Drawing, report: Report
         for group in new:
             group.add_tag(_OBJECT_TAG + name)
         groups.extend(new)
+    _finished = finished
     drawing.require(groups)
     plan = inkstitch.load().stitch_plan.stitch_groups_to_stitch_plan(
         groups, collapse_len=metadata["collapse_len_mm"], min_stitch_len=metadata["min_stitch_len_mm"]
     )
     return plan, stitched
+
+
+def _state(element: Any, following: Any) -> tuple[object, ...]:
+    """Wovon die Stiche einer Form abhängen: der Schlüssel von Ink/Stitch und was ihm fehlt.
+
+    Von der folgenden Form zählt nur, wo sie der eigenen am nächsten kommt.
+    """
+    with element.handle_unexpected_exceptions():
+        target = element.next_stitch(following)
+        own = element.get_cache_key(None, None), float(element.stroke_width), *sorted(element.node.attrib.items())
+        return target and target.coords[0], *own
+
+
+def _copy(group: Any) -> Any:
+    twin = copy.copy(group)
+    twin.stitches = [stitch.copy() for stitch in group.stitches]
+    return twin
 
 
 def _drop_idle_stops(raw_plan: Any) -> None:

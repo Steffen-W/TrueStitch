@@ -28,7 +28,8 @@ Satinabstand, Reihenabstand und die kleinste Satinbreite ersetzt die
 | Linie unter 1 mm | Laufstich |
 | Linie von 1 bis 6 mm | Satin |
 | Linie über 6 mm | wird ausgelassen und gemeldet, bitte als Fläche zeichnen |
-| Fläche mit Strichen über 1 bis 6 mm, zum Beispiel ein Buchstabe | Satin, wenn er die Form [gut genug trifft](04-technik.md#schmale-flächen-als-satin) |
+| Fläche mit Strichen unter 0,5 mm, zum Beispiel sehr kleine Schrift | [Laufstich auf der Mittellinie](04-technik.md#schmale-flächen-als-satin) |
+| Fläche mit Strichen von 0,5 bis 6 mm, zum Beispiel ein Buchstabe | Satin, wenn er die Form [gut genug trifft](04-technik.md#schmale-flächen-als-satin) |
 | jede andere Fläche | Füllstich |
 
 Bei höchstens 6 mm Sollbreite bleibt die Nadelbreite auch mit Zugabe unter 7 mm.
@@ -111,8 +112,7 @@ aus, bei `penetrations` auch einer der beiden Werte darin. Die Oberfläche zeigt
 | Mehr als zwei Formen übereinander | erst ab 3 mm Breite; unsere Auslegung von Handbuch S. 46 |
 | Offen laufender Faden | außerhalb der gestickten Flächen und länger als 1 mm |
 | Sehr viele Stiche | über 25.000 [2] |
-| Vermeidbare Farbwechsel | sofern die Lagen es erlauben |
-| Nicht alles geprüft | eine Form oder Regel ließ sich nicht berechnen. Fehlt eine Form, entfallen die Regeln zu Lücken, offenen Fäden und Farbwechseln |
+| Nicht alles geprüft | eine Form oder Regel ließ sich nicht berechnen. Fehlt eine Form, entfallen die Regeln zu Lücken und offenen Fäden |
 
 Im Zweifel schweigt eine Regel, denn ein Fehlalarm schadet mehr als ein fehlender Hinweis. Deshalb zählt
 auch die Unterlage nicht als Lage: Eine normale Satinlinie hat schon mehrere Fäden übereinander.

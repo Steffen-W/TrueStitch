@@ -18,6 +18,11 @@ Jede Platte geht gleich: herunterladen, sticken, Werte eintragen, *Speichern*, n
 Ausfüllen zeigt das Bild rechts den passenden Keil, der rote Strich deinen Wert. So lässt sich gut
 vergleichen.
 
+**Mit einem KI-Agenten:** Sag ihm zum Beispiel „Hilf mir, den Stoff für mein Polo zu kalibrieren. Lies vorher
+`truestitch --help`.“ Er schreibt die Platten, erklärt jeden Schritt, fragt dich nach den Ablesungen und trägt sie ein.
+Ablesen musst du selbst am Stoff. Du kannst ihm auch ein Foto der Platte geben, dann schlägt er Werte vor, und du prüfst
+sie. Ohne Agenten geht dasselbe auf der [Kommandozeile](06-oberflaeche.md#kommandozeile).
+
 ## Platte 1: Grenzen
 
 Felder von links nach rechts zählen.
@@ -45,7 +50,8 @@ auseinanderlaufen. Lies an der Skala ab, wo zwischen ihnen **zum ersten Mal Stof
 Ein Strich sind 0,1 mm Breite, auf dem Stoff aber 2,2 mm Weg. Deshalb reicht das Auge.
 
 Sticke Platte 2 möglichst ein zweites Mal, neu eingespannt, und trage auch diese Werte ein.
-TrueStitch rechnet mit dem Mittelwert und sagt, wenn beide Versuche zu weit auseinanderliegen.
+TrueStitch rechnet mit dem Mittelwert und sagt, wenn beide Versuche zu weit auseinanderliegen. Auf der Kommandozeile
+kommt der zweite Versuch erst dran, wenn die Kontrolle nicht bestanden ist, oder wenn du ihn verlangst.
 
 ## Platte 3: Kontrolle
 
@@ -107,7 +113,8 @@ sagt es unter dem Stoff. Beim nächsten Speichern bleibt die alte Datei mit der 
 Sind zwei Fenster offen, überschreibt keines unbemerkt die Werte des anderen: TrueStitch zeigt erst, was
 dort gespeichert wurde. Deine eigenen Eingaben bleiben stehen und werden erst gespeichert, wenn du noch
 einmal auf *Speichern* klickst. Gelöscht werden sie nur, wenn sich im anderen Fenster eine frühere Platte
-so geändert hat, dass du die aktuelle neu sticken musst.
+so geändert hat, dass du die aktuelle neu sticken musst. Dasselbe gilt, wenn inzwischen die Kommandozeile etwas
+eingetragen hat.
 
 Ändern sich mit einer neuen Version von TrueStitch die Testplatten oder die Werte des Stoffs, gelten alte
 Messwerte nicht mehr. Dann löscht TrueStitch auch Eingaben, die du noch nicht gespeichert hast, bis auf

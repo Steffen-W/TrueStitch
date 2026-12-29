@@ -12,9 +12,12 @@ from itertools import pairwise
 from pathlib import Path
 from statistics import median
 
+import numpy as np
 import pytest
-from shapely import LineString
+from shapely import LineString, Point, box
+from shapely.ops import unary_union
 
+from truestitch import digitize as steps
 from truestitch import inkstitch, rules, sheet
 from truestitch.check import compare
 from truestitch.digitize import Result, digitize
@@ -133,7 +136,7 @@ def test_check_notices_other_thread_colors(result: Result, tmp_path: Path) -> No
 def test_similar_colors_and_stops_pass_the_check(profiles: Profiles, tmp_path: Path) -> None:
     """Ähnliche Farben fallen in der Garnpalette nicht zusammen, und ein Halt ist kein Farbwechsel."""
     colors = ["#d02020", "#d02020", "#c81e1e", "#d02020"]
-    shapes = [f'<rect x="{12 * i}" width="8" height="8" fill="{color}"/>' for i, color in enumerate(colors)]
+    shapes = [f'<rect x="{12 * i}" width="12" height="8" fill="{color}"/>' for i, color in enumerate(colors)]
     shapes[0] = shapes[0].replace("/>", ' inkstitch:stop_after="true"/>')
     result = digitize(_draw(tmp_path, "".join(shapes)), profiles)
     result.write(tmp_path / "a.pes")
@@ -147,7 +150,7 @@ def test_similar_colors_and_stops_pass_the_check(profiles: Profiles, tmp_path: P
 @pytest.mark.parametrize("stops", ["1000", "0100", "0001", "1111"])
 def test_stop_after_any_shape_passes_the_check(profiles: Profiles, tmp_path: Path, stops: str) -> None:
     shapes = [
-        f'<rect x="{10 * i}" width="8" height="8" fill="{color}" inkstitch:stop_after="{"true" if stop == "1" else "false"}"/>'
+        f'<rect x="{10 * i}" width="10" height="8" fill="{color}" inkstitch:stop_after="{"true" if stop == "1" else "false"}"/>'
         for i, (color, stop) in enumerate(zip(["red", "red", "blue", "red"], stops, strict=True))
     ]
     result = digitize(_draw(tmp_path, "".join(shapes)), profiles)
@@ -545,6 +548,41 @@ def test_border_is_joined_as_in_inkstitch() -> None:
     assert fix_starting_point(pieces[:2]) == pieces[:2]
 
 
+def test_faster_fill_steps_match_inkstitch() -> None:
+    inkstitch.load()
+    clamp_path = importlib.import_module("lib.utils.clamp_path").clamp_path_to_polygon
+    fill = importlib.import_module("lib.stitches.tatami_fill")
+    holes = [Point(x, 20).buffer(6) for x in (12, 28)]
+    shape = box(0, 0, 40, 40).difference(unary_union(holes))
+    nodes = [(x, y) for x in np.linspace(0, 40, 41).tolist() for y in (0.0, 13.7, 20.0, 40.0)]  # auch gleich weite
+    graph = fill.networkx.MultiGraph()
+    fill.tag_nodes_with_outline_and_projection(graph, shape, nodes)
+    for node in nodes:
+        outline = fill.which_outline(shape, node)
+        assert graph.nodes[node] == {"outline": outline, "projection": fill.project(shape, node, outline)}
+    for start, end in pairwise(nodes):
+        path = [fill.InkstitchPoint(*point) for point in (start, (20, 20), end)]
+        assert fill.clamp_path_to_polygon(path, shape) == clamp_path(path, shape)
+
+
+def test_only_changed_shapes_are_computed_again(
+    profiles: Profiles, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    def stitch(target: Profiles, width: int) -> Result:
+        fills = f"<rect width='{width}' height='9' fill='red'/><rect y='15' width='20' height='9' fill='blue'/>"
+        return digitize(_draw(tmp_path, f"{fills}<path d='M0 30H20' stroke='red' stroke-width='.3'/>"), target)
+
+    denser = profiles.changed({"fill_spacing_mm": 0.5})
+    stitch(profiles, 20)
+    # Gestickt wird erst Rot, dann Blau. Die Linie bleibt immer gleich, bei neuer Breite auch die blaue Fläche.
+    for target, width, unchanged in [(profiles, 20, 3), (profiles, 30, 2), (denser, 30, 1)]:
+        before = steps._finished
+        warm = stitch(target, width)
+        assert len(before.keys() & steps._finished.keys()) == unchanged
+        monkeypatch.setattr(steps, "_finished", {})
+        assert warm.plan == stitch(target, width).plan
+
+
 def test_width_scales_the_drawing(profiles: Profiles) -> None:
     plan = digitize(TEST_SVG, profiles, width_mm=80).plan
     assert [obj.target_width_mm for obj in plan.objects] == [3.2, 6.0, None]
@@ -689,6 +727,10 @@ def test_place_is_right_when_the_page_is_moved(profiles: Profiles, tmp_path: Pat
     "content",
     [
         "<polygon/>",
+        "<path d='M5 25H1e999V29Z'/>",
+        "<path d='M5 25H9V29Z' transform='rotate()'/>",
+        "<g transform='matrix(5 5)'><path d='M5 25H9V29Z'/></g>",
+        "<path d='M5 25H9V29Z' transform='scale(1e999)'/>",
         "<path d='M5 25H9V29Z' clip-path='url(\"#a b\")'/>",
         "<use id='u' href='#u'/>",
         "<g id='a'><use href='#b'/></g><use id='b' href='#a'/>",

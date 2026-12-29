@@ -15,6 +15,10 @@
       <button id="show-motif" aria-pressed="true">Motiv</button>
       <button id="show-calibration" aria-pressed="false" disabled>Stoff kalibrieren</button>
     </div>
+    <div id="cli" hidden>
+      <p role="status"></p>
+      <button id="back">Zurück zu meinem Motiv</button>
+    </div>
 
     <section class="motif">
       <label class="file">Vorlage (SVG)
@@ -55,6 +59,7 @@
     <ul id="findings" class="motif"></ul>
     <button id="cancel">Abbrechen</button>
     <button id="download" disabled>PES herunterladen</button>
+    <button id="save-svg" class="motif" hidden title="Speichert die SVG mit allem, was du unter „Aufbau“ geändert hast. Beim nächsten Öffnen ist es wieder da.">SVG mit Nacharbeit sichern</button>
     <button id="print" disabled>Stickzettel drucken</button>
 
     <section class="calibration">
@@ -74,9 +79,7 @@
           <path d="M20 46L230 59.1M20 46v8M35 47v8M50 47.9v8M65 48.8v8M80 49.8v8M95 50.7v14M110 51.6v8M125 52.6v8M140 53.5v8M155 54.4v8M170 55.4v20M185 56.3v8M200 57.3v8M215 58.2v8M230 59.1v8"/>
           <path class="mark" d="M125 0v78"/><text x="129" y="76">7</text>
         </svg>
-        <p class="hint">Vom geschlossenen Ende an zählen: Der erste Strich ist 0, der lange 5, der längste 10. Es zählt der Strich, bei
-          dem erstmals Stoff zwischen den Balken zu sehen ist. Halbe sind erlaubt. Ist der Spalt schon ganz am Anfang offen,
-          0 eintragen. Bleibt er bis zum Ende zu, 14.</p>
+        <p class="hint" id="how-to-count"></p>
       </div>
       <table data-only-plate="2">
         <thead><tr><th>Keil</th><th>1. Mal</th><th>2. Mal</th></tr></thead>
@@ -102,7 +105,7 @@
       <label>Dünne Linien, Stichlänge <span class="unit"><input type="number" data-setting="running_stitch_mm" min="1" max="5" step="0.1"> mm</span></label>
       <label>Satin ab dieser Strichbreite <span class="unit"><input type="number" data-setting="satin_from_mm" min="0.5" max="3" step="0.1"> mm</span></label>
       <label>Satin bis zu dieser Strichbreite <span class="unit"><input type="number" data-setting="satin_up_to_mm" min="3" max="9" step="0.1"> mm</span></label>
-      <label class="check"><input type="checkbox" data-setting="narrow_as_satin" checked> Schmale Flächen wie Buchstaben als Satin sticken (empfohlen)</label>
+      <label class="check"><input type="checkbox" data-setting="narrow_as_satin" checked> Schmale Flächen wie Buchstaben als Satin sticken, ganz feine als Linie (empfohlen)</label>
       <label class="check"><input type="checkbox" data-setting="underlay" checked> Unterlage sticken (empfohlen)</label>
       <button id="reset-settings">Zurück zu den Werten des Stoffs</button>
     </details>
@@ -168,6 +171,8 @@
       <g id="layer-points"></g>
       <g id="layer-foreign"></g>
       <g id="layer-hoop"></g>
+      <g id="layer-parts"></g>
+      <g id="cut-line"></g>
       <g id="ruler"></g>
       <g id="pointer"></g>
     </svg>
@@ -183,22 +188,40 @@
       <div class="tabs">
         <button data-view="thread" aria-pressed="true">Garn</button>
         <button data-view="stitches" aria-pressed="false">Stiche</button>
+        <button data-view="parts" aria-pressed="false" title="Zeigt, wie jede Form gestickt wird. Hier lässt es sich ändern.">Aufbau</button>
       </div>
-      <label>Vorlage <input type="range" id="blend" min="0" max="100" value="100" aria-label="Von Vorlage zu Stickerei überblenden"> Stickerei</label>
+      <span class="hint" data-in-view="parts">Naht: <i class="key"></i> läuft durch <i class="key split"></i> geteilt, Klick wechselt</span>
+      <label data-not-in-view="parts">Vorlage <input type="range" id="blend" min="0" max="100" value="100" aria-label="Von Vorlage zu Stickerei überblenden"> Stickerei</label>
       <label hidden>Foto <input type="range" id="photo-blend" min="0" max="100" aria-label="Wie stark das Foto die Stickerei überdeckt"></label>
       <label data-in-view="thread" title="Wie stark der Faden den Stoff zusammenzieht. 100 % ist die Erwartung für deinen Stoff, 0 % wäre ganz steifer Stoff.">Stoffzug
         <input type="range" id="pull" min="0" max="200" step="10" value="100"> <output id="pull-value">100 %</output></label>
       <label data-in-view="thread">Ablauf <input type="range" id="progress" min="0" max="1000" value="1000" aria-label="Bis zu welchem Stich gezeigt wird"></label>
       <label data-in-view="thread">Stofffarbe <input type="color" id="fabric" value="#c9ccce"></label>
-      <label title="Rot: Teile der Vorlage, die voraussichtlich kein Faden bedeckt"><input type="checkbox" data-layer="missing"> Fehlende Stellen</label>
-      <label><input type="checkbox" data-layer="hoop"> Rahmen</label>
+      <label data-not-in-view="parts" title="Rot: Teile der Vorlage, die voraussichtlich kein Faden bedeckt"><input type="checkbox" data-layer="missing"> Fehlende Stellen</label>
+      <label data-not-in-view="parts"><input type="checkbox" data-layer="hoop"> Rahmen</label>
       <label data-in-view="stitches"><input type="checkbox" data-layer="underlay"> Unterlage</label>
-      <label title="Fäden, mit denen die Maschine zur nächsten Form springt. Sie bleiben liegen, wenn die Maschine sie nicht abschneidet."><input type="checkbox" data-layer="jumps"> Sprungfäden</label>
+      <label data-not-in-view="parts" title="Fäden, mit denen die Maschine zur nächsten Form springt. Sie bleiben liegen, wenn die Maschine sie nicht abschneidet."><input type="checkbox" data-layer="jumps"> Sprungfäden</label>
       <label data-in-view="stitches"><input type="checkbox" data-layer="points"> Einstiche</label>
       <label hidden><input type="checkbox" data-layer="foreign" checked> Andere Datei</label>
       <button id="measure" aria-pressed="false" title="In der Ansicht „Stiche“ rastet das Lineal auf Einstiche ein, in „Garn“ gilt genau die angeklickte Stelle.">Messen</button>
       <button id="fit">Ganzes Motiv zeigen</button>
       <output id="distance"></output>
+      <span data-in-view="parts">
+        <button id="undo" disabled title="Oder Strg+Z">Rückgängig</button>
+        <button id="reset-parts" disabled>Alles automatisch</button>
+      </span>
+      <div id="part" data-in-view="parts">
+        <span id="part-name" role="status"></span>
+        <div class="tabs" id="part-kinds">
+          <button data-kind="">Automatisch</button>
+          <button data-kind="satin">Satin</button>
+          <button data-kind="running">Linie</button>
+          <button data-kind="fill">Fläche</button>
+          <button data-kind="skip">Weglassen</button>
+        </div>
+        <label id="part-rows">Richtung der Reihen <span class="unit"><input type="number" id="part-angle" min="-90" max="90" step="5"> °</span></label>
+        <button id="cut" title="Für Formen, die sich als Ganzes schlecht sticken lassen, zum Beispiel mit Loch.">Aufschneiden</button>
+      </div>
     </nav>
   </main>
   <article id="sheet" hidden></article>

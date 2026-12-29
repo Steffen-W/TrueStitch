@@ -1,7 +1,7 @@
 {
   "schema_version": 3,
   "example": true,
-  "note": "ERFUNDENE Zahlen, sie zeigen nur den Aufbau. Eigene Messwerte speichert die Oberfläche im Benutzerordner.",
+  "note": "ERFUNDENE Zahlen, sie zeigen nur den Aufbau. Eigene Messwerte speichert TrueStitch im Benutzerordner.",
   "date": "2026-12-28",
   "conditions": {
     "plate_version": 1,

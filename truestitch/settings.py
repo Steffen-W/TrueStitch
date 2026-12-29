@@ -1,4 +1,4 @@
-"""Feineinstellungen aus der Oberfläche. Ohne Eingabe gelten die Werte des Stoffs."""
+"""Feineinstellungen aus Oberfläche und Kommandozeile. Ohne Eingabe gelten die Werte des Stoffs."""
 
 from dataclasses import replace
 from typing import Annotated, Any
@@ -8,8 +8,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from truestitch.profiles import Profiles
 
 
-def _range(low: float, high: float) -> Any:
-    return Field(ge=low, le=high, allow_inf_nan=False)
+def _range(low: float, high: float, meaning: str) -> Any:
+    return Field(ge=low, le=high, allow_inf_nan=False, description=meaning)
 
 
 class Settings(BaseModel):
@@ -17,16 +17,18 @@ class Settings(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    satin_spacing_mm: Annotated[float, _range(0.2, 1.0)] | None = None
-    fill_spacing_mm: Annotated[float, _range(0.15, 1.5)] | None = None
-    extra_comp_mm: Annotated[float, _range(-0.3, 0.5)] | None = None  # je Seite, zusätzlich zur Zugabe des Stoffs
-    fill_angle_deg: Annotated[float, _range(-90, 90)] | None = None
-    fill_stitch_mm: Annotated[float, _range(1, 7)] | None = None
-    running_stitch_mm: Annotated[float, _range(1, 5)] | None = None
-    satin_from_mm: Annotated[float, _range(0.5, 3)] | None = None
-    satin_up_to_mm: Annotated[float, _range(3, 9)] | None = None
-    narrow_as_satin: bool = True
-    underlay: bool = True
+    satin_spacing_mm: Annotated[float, _range(0.2, 1.0, "Satin, Abstand der Stiche (kleiner = dichter)")] | None = None
+    fill_spacing_mm: Annotated[float, _range(0.15, 1.5, "Flächen, Abstand der Reihen (kleiner = dichter)")] | None = (
+        None
+    )
+    extra_comp_mm: Annotated[float, _range(-0.3, 0.5, "alles breiter oder schmaler, je Seite")] | None = None
+    fill_angle_deg: Annotated[float, _range(-90, 90, "Flächen, Richtung der Reihen (0 = waagerecht)")] | None = None
+    fill_stitch_mm: Annotated[float, _range(1, 7, "Flächen, Stichlänge")] | None = None
+    running_stitch_mm: Annotated[float, _range(1, 5, "dünne Linien, Stichlänge")] | None = None
+    satin_from_mm: Annotated[float, _range(0.5, 3, "Satin ab dieser Strichbreite, darunter Laufstich")] | None = None
+    satin_up_to_mm: Annotated[float, _range(3, 9, "Satin bis zu dieser Strichbreite")] | None = None
+    narrow_as_satin: Annotated[bool, Field(description="schmale Flächen wie Buchstaben als Satin")] = True
+    underlay: Annotated[bool, Field(description="Unterlage sticken")] = True
 
     @classmethod
     def of(cls, profiles: Profiles) -> "Settings":

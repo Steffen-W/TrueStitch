@@ -80,12 +80,14 @@ class Profiles:
         return "satin" if stroke_width_mm <= limits["satin_up_to"] else "fill"
 
     def narrow_areas(self) -> tuple[float, float, float] | None:
-        """Schmale Flächen werden Satin: kleinste und größte Breite, höchster Anteil, der danebenliegen darf."""
+        """Schmale Flächen werden Satin: kleinste und größte Breite, höchster Anteil, der danebenliegen darf.
+
+        Darunter wird es Laufstich. Die Grenze liegt tiefer als bei Linien, denn einzeln wirkte er dort zu dünn.
+        """
         limits, rule = self.digitizing["stitch_type_by_width_mm"], self.digitizing["narrow_area"]
         if not rule["as_satin"]:
             return None
-        narrowest = max(limits["running_below"], MIN_NEEDLE_WIDTH_MM) + 0.001  # gerundet darf kein Laufstich entstehen
-        return narrowest, limits["satin_up_to"], rule["error_max"]
+        return rule["satin_from_share"] * limits["running_below"], limits["satin_up_to"], rule["error_max"]
 
     def underlay(self, target_width_mm: float) -> list[str]:
         """Unterlage nach Sollbreite, also vor der Kompensation."""

@@ -1,20 +1,24 @@
 """Lokaler Webserver für die Oberfläche. Gerechnet wird in einem eigenen Prozess, siehe ``worker``."""
 
+import asyncio
 import base64
+import hashlib
 import http.client
 import json
+import pickle
 import socket
 import sys
 import tempfile
-import urllib.request
+import time
 import webbrowser
 from collections.abc import Callable
 from dataclasses import asdict
+from importlib.metadata import version
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import uvicorn
-from fastapi import Body, FastAPI, Query, Request, Response
+from fastapi import Body, Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
@@ -22,6 +26,7 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from truestitch import calibration, data_path, plate, rules, sheet
 from truestitch.digitize import Report, digitize
 from truestitch.download import engine_dir
+from truestitch.live import Live
 from truestitch.plan import TooLargeError, blocks_to_json
 from truestitch.profiles import DEFAULT_MATERIAL, Profiles, materials
 from truestitch.reader import read
@@ -36,28 +41,59 @@ FOREIGN_SUFFIXES = {".pes", ".dst", ".exp", ".jef", ".vp3"}
 ALWAYS_FRESH = {"Cache-Control": "no-cache"}
 
 MAX_UPLOAD_BYTES = 20_000_000  # genug für jede Zeichnung, die sich sticken lässt
+LIVE_WAIT_S = 25  # so lange wartet eine Anfrage auf Neues, bevor die Seite wieder fragt
 
 Upload = Annotated[bytes, Body(media_type="application/octet-stream")]
 
-app = FastAPI(title="TrueStitch", docs_url=None, redoc_url=None, max_body_size=MAX_UPLOAD_BYTES)
+
+def _build() -> str:
+    """Version und Stand des Quellcodes. Nur ein gleicher Stand rechnet sicher gleich."""
+    code = b"".join(file.read_bytes() for file in sorted(Path(__file__).parent.glob("*.py")))
+    return f"{version('truestitch')}-{hashlib.sha256(code).hexdigest()[:8]}"
+
+
+BUILD = _build()  # gleich beim Start, denn später könnte der Quellcode ein anderer sein
+
+
+async def refuse_foreign_pages(request: Request) -> None:
+    """Sonst könnte jede Webseite, die gerade offen ist, hier Aufträge abgeben und Messwerte ändern."""
+    origin = request.headers.get("origin")  # schickt jeder Browser mit, die Kommandozeile nicht
+    if request.method != "GET" and origin not in (None, f"http://{request.headers['host']}"):
+        raise HTTPException(403, "Das darf nur die Seite von TrueStitch selbst.")
+
+
+app = FastAPI(
+    title="TrueStitch",
+    docs_url=None,
+    redoc_url=None,
+    max_body_size=MAX_UPLOAD_BYTES,
+    dependencies=[Depends(refuse_foreign_pages)],
+)
 # Fremde Webseiten sollen den lokalen Server nicht über einen eigenen Namen ansprechen können.
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=["127.0.0.1", "localhost"])
 app.state.is_stopping = lambda: False
 worker = Worker()
+live = Live()
+
+KEPT_ANSWERS = 8
+answers: dict[bytes, bytes] = {}  # die zuletzt benutzten Ergebnisse, das neueste am Ende
 
 
 @app.exception_handler(ValueError)
-async def explain(_request: Request, error: Exception) -> JSONResponse:
+async def explain(_request: Request, error: Exception) -> Response:
+    return Response(_explained(error), status_code=422, media_type="application/json")
+
+
+def _explained(error: Exception) -> bytes:
     answer: dict[str, Any] = {"detail": str(error)}
     if isinstance(error, TooLargeError):
         answer["fitting_width_mm"] = error.fitting_width_mm
-    return JSONResponse(answer, status_code=422)
+    return json.dumps(answer).encode()
 
 
 @app.exception_handler(calibration.Conflict)
-async def refuse(_request: Request, _error: Exception) -> JSONResponse:
-    message = "Inzwischen haben sich die gespeicherten Messwerte geändert, zum Beispiel in einem anderen Fenster."
-    return JSONResponse({"detail": message}, status_code=409)
+async def refuse(_request: Request, error: Exception) -> JSONResponse:
+    return JSONResponse({"detail": str(error)}, status_code=409)
 
 
 @app.exception_handler(Abandoned)
@@ -82,8 +118,8 @@ async def get_calibration(material: str) -> dict[str, Any]:
 
 @app.post("/api/calibration")
 async def set_calibration(material: str, revision: str, readings: calibration.Readings) -> dict[str, Any]:
-    calibration.save(material, readings, revision)
-    return calibration.describe(material)
+    dropped = calibration.save(material, readings, revision)
+    return calibration.describe(material) | {"dropped": dropped}
 
 
 @app.get("/api/plate")
@@ -98,19 +134,63 @@ class PlanRequest(Settings):
     material: str
     width_mm: float | None = None
     plate: int | None = None  # statt der hochgeladenen Zeichnung eine Testplatte in Originalgröße
+    name: str = "motiv.svg"
+    origin: Literal["page", "cli"] = "page"  # von der Kommandozeile zeigen es alle offenen Seiten
+
+    def options(self) -> dict[str, Any]:
+        """Stoff, Breite und Feineinstellungen, soweit gewählt."""
+        return self.model_dump(exclude_defaults=True, exclude={"job", "plate", "name", "origin"})
 
 
 @app.post("/api/plan")
 async def make_plan(request: Request, query: Annotated[PlanRequest, Query()], svg: Upload = b"") -> Response:
     """Stichplan und PES zusammen: So lädt man genau das herunter, was man sieht."""
-    profiles, width_mm = calibration.load(query.material), query.width_mm
-    variants: dict[str, Profiles] = {}
+    motif = {
+        "name": query.name,
+        "origin": query.origin,
+        "options": query.options(),
+        "svg": base64.b64encode(svg).decode(),
+    }
+    if query.origin == "page":
+        if query.plate is None:
+            live.motif = motif
+        return Response(await _compute(request, query.job, _plan, *_order(query, svg)), media_type="application/json")
+    with live.work(query.name):
+        try:
+            status, answer = 200, await _compute(request, query.job, _plan, *_order(query, svg))
+        except ValueError as error:
+            status, answer = 422, _explained(error)
+        live.show(motif, status, answer)
+    return Response(answer, status_code=status, media_type="application/json")
+
+
+def plan_here(query: PlanRequest, svg: bytes) -> tuple[int, bytes]:
+    """Dieselbe Antwort wie ``/api/plan``, aber ohne Server."""
+    try:
+        return 200, _plan(lambda *_: None, *_order(query, svg))
+    except ValueError as error:
+        return 422, _explained(error)
+
+
+def _order(query: PlanRequest, svg: bytes) -> tuple[bytes, Profiles, dict[str, Any], float | None, dict[str, Profiles]]:
+    """Alles, was ``_plan`` braucht."""
+    profiles, state = calibration.load_with_state(query.material)
+    calibrated = {name: state[name] for name in ("status", "date")}
     if query.plate is None:
-        profiles = query.apply(profiles)
-    else:
-        built = plate.build(query.plate, profiles)
-        svg, width_mm, variants = built.svg(), None, built.variants
-    return await _compute(request, query.job, _plan, svg, profiles, width_mm, variants)
+        return svg, query.apply(profiles), calibrated, query.width_mm, {}
+    built = plate.build(query.plate, profiles)
+    return built.svg(), profiles, calibrated, None, built.variants
+
+
+@app.get("/api/live")
+async def get_live(request: Request, since: int | None = None) -> dict[str, Any]:
+    """Was die Kommandozeile seit Nummer ``since`` getan hat, wartet auf Neues. Ohne ``since``: der Stand jetzt."""
+    end = time.monotonic() + LIVE_WAIT_S
+    while since is not None and live.number <= since and time.monotonic() < end:
+        if app.state.is_stopping() or await request.is_disconnected():
+            break
+        await asyncio.sleep(0.1)
+    return {"build": BUILD, **live.news(since)}
 
 
 @app.get("/api/progress")
@@ -124,25 +204,34 @@ async def read_foreign(request: Request, name: str, data: Upload = b"") -> Respo
     suffix = Path(name).suffix.lower()
     if suffix not in FOREIGN_SUFFIXES:
         raise ValueError("Bitte eine SVG wählen. Zum Vergleichen gehen auch PES, DST, EXP, JEF und VP3.")
-    return await _compute(request, "", _read, data, suffix)
+    return Response(await _compute(request, "", _read, data, suffix), media_type="application/json")
 
 
-async def _compute[*Args](
-    request: Request, job_id: str, job: Callable[[Report, *Args], bytes], *args: *Args
-) -> Response:
+async def _compute[*Args](request: Request, job_id: str, job: Callable[[Report, *Args], bytes], *args: *Args) -> bytes:
     """Rechnet, solange der Browser wartet und TrueStitch nicht beendet wird.
 
     Der Rechenprozess liefert fertiges JSON, damit große Stichpläne den Server nicht aufhalten.
+    Was schon einmal herauskam, etwa bei einer früheren Breite, ist sofort da.
     """
 
     async def is_abandoned() -> bool:
         return app.state.is_stopping() or await request.is_disconnected()
 
-    return Response(await worker.run(job_id, is_abandoned, job, *args), media_type="application/json")
+    key = hashlib.sha256(pickle.dumps((job.__name__, args))).digest()
+    answer = answers.pop(key, None) or await worker.run(job_id, is_abandoned, job, *args)
+    answers[key] = answer
+    if len(answers) > KEPT_ANSWERS:
+        del answers[next(iter(answers))]
+    return answer
 
 
 def _plan(
-    report: Report, svg: bytes, profiles: Profiles, width_mm: float | None, variants: dict[str, Profiles]
+    report: Report,
+    svg: bytes,
+    profiles: Profiles,
+    calibrated: dict[str, Any],
+    width_mm: float | None,
+    variants: dict[str, Profiles],
 ) -> bytes:
     with tempfile.TemporaryDirectory(prefix="truestitch-") as folder:
         source, pes = Path(folder) / "motiv.svg", Path(folder) / "motiv.pes"
@@ -158,6 +247,7 @@ def _plan(
             "pes": base64.b64encode(pes.read_bytes()).decode(),
             "sheet": sheet.describe(result.plan, profiles),
             "settings": Settings.of(profiles).model_dump(),
+            "calibration": calibrated,
         }
         return json.dumps(result.plan.to_json() | extra).encode()
 
@@ -183,7 +273,7 @@ def run() -> None:
     url = f"http://{HOST}:{PORT}"
     listener = _listen()
     if listener is None:
-        if not _is_truestitch(url):
+        if not is_truestitch():
             raise RuntimeError(f"Ein anderes Programm belegt den Anschluss {PORT}. Bitte beenden und neu starten.")
         print(f"TrueStitch läuft schon: {url}")
         webbrowser.open(url)
@@ -198,10 +288,21 @@ def run() -> None:
         server.run(sockets=[listener])
 
 
-def _is_truestitch(url: str) -> bool:
+def ask(method: str, path: str, body: bytes | None = None, timeout: float | None = None) -> tuple[int, bytes]:
+    """Fragt das TrueStitch, das auf diesem Rechner schon läuft. Ohne urllib, denn das ginge über einen Proxy."""
+    connection = http.client.HTTPConnection(HOST, PORT, timeout=timeout)
     try:
-        with urllib.request.urlopen(url, timeout=5) as page:
-            return b"<title>TrueStitch</title>" in page.read()
+        connection.request(method, path, body, {"Content-Type": "application/octet-stream"})
+        response = connection.getresponse()
+        return response.status, response.read()
+    finally:
+        connection.close()
+
+
+def is_truestitch() -> bool:
+    """Ob den Anschluss ein TrueStitch belegt, egal in welcher Version."""
+    try:
+        return b"<title>TrueStitch</title>" in ask("GET", "/", timeout=5)[1]
     except (OSError, http.client.HTTPException):  # HTTPException: das andere Programm spricht kein HTTP
         return False
 

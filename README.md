@@ -77,6 +77,16 @@ Nach einigen Sekunden öffnet sich die Seite im Browser. TrueStitch arbeitet ohn
 
 **Genauer für deinen Stoff:** Unter *Stoff kalibrieren* gibt es drei Testplatten zum Sticken. Was
 gut aussieht, liest du mit bloßem Auge ab und trägst es ein: [Anleitung](doc/09-kalibrieren.md).
+Auch ein KI-Agent kann dich Schritt für Schritt hindurchführen.
+
+**Mit einem KI-Agenten** wie Claude Code oder Codex: TrueStitch starten, die Seite offen lassen und dem Agenten
+sagen, was du möchtest, zum Beispiel „Mach aus logo.svg eine 8 cm breite Stickerei für ein Polo. Lies vorher
+`truestitch --help`.“ Beim heruntergeladenen Programm nenne ihm den Ort der Datei `TrueStitch`. Jedes Ergebnis
+erscheint sofort auf deiner Seite, und mit einem Klick bist du wieder bei deinem Motiv.
+
+> **Datenschutz:** TrueStitch selbst schickt nichts ins Internet. Ein Agent, der in der Cloud rechnet, bekommt aber
+> alles, was er liest: deine Zeichnung, das Bild der Stickerei, Dateinamen und Ordner. Mit `--weiter` kann er auch das
+> Motiv abrufen, das du gerade offen hast. Ein Foto, das du in TrueStitch öffnest, bleibt im Browser.
 
 Das Fenster, in dem du TrueStitch gestartet hast, muss offen bleiben. Zum Beenden schließen
 oder dort Strg+C drücken.
@@ -91,7 +101,11 @@ was zu ändern wäre.
 **Schrift und schmale Formen** stickt TrueStitch als Satin, auch wenn sie gefüllt gezeichnet sind. Die
 Stiche liegen dann quer zum Strich und folgen jedem Bogen. Das geschieht nur, wenn der Satin die Form
 gut genug trifft, sonst bleibt sie eine Fläche mit geraden Reihen. Am besten klappt es bei Schriften
-ohne Serifen mit 1 bis 6 mm breiten Strichen. Abschalten lässt es sich unter *Feineinstellungen*.
+ohne Serifen mit 1 bis 6 mm breiten Strichen. Unter etwa 0,5 mm wird jeder Strich eine dünne Linie, damit
+kleine Buchstaben nicht zulaufen. Abschalten lässt es sich unter *Feineinstellungen*.
+
+**Gefällt dir die Aufteilung nicht,** klick unten auf *Aufbau*. Dort siehst du, wie jede Form gestickt wird, und
+änderst es mit einem Klick: Satin, Linie oder Fläche, Ecken durchlaufend oder geteilt, Formen aufschneiden.
 
 ## Aktualisieren
 

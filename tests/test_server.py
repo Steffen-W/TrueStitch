@@ -7,6 +7,7 @@ import tempfile
 import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -32,6 +33,16 @@ def test_plan_uses_width() -> None:
     plan = client.post("/api/plan", params=SHIRT | {"width_mm": "50"}, content=SVG).json()
     assert round(plan["page_mm"][0], 6) == 50
     assert len(plan["blocks"]) == 2
+
+
+def test_known_result_is_not_computed_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    def ask(width: int) -> dict[str, Any]:
+        answer: dict[str, Any] = client.post("/api/plan", params=SHIRT | {"width_mm": width}, content=SVG).json()
+        return answer
+
+    first, _ = ask(51), ask(52)
+    monkeypatch.setattr(Worker, "run", None)
+    assert ask(51) == first
 
 
 def test_findings_reach_the_page() -> None:
@@ -83,6 +94,11 @@ def test_material_is_no_path() -> None:
 
 def test_other_host_names_are_refused() -> None:
     assert client.get("/", headers={"host": "example.com"}).status_code == 400
+
+
+def test_other_pages_are_refused() -> None:
+    for origin, status in [("http://example.com", 403), ("null", 403), ("http://localhost", 200)]:
+        assert client.post("/api/plan", params=SHIRT, content=SVG, headers={"origin": origin}).status_code == status
 
 
 async def _waiting() -> bool:

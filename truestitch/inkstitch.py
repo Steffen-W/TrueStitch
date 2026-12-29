@@ -1,7 +1,7 @@
 """Lädt Ink/Stitch als Python-Code.
 
 Ink/Stitch ist nicht als Bibliothek gedacht. Alles, was dafür nötig ist, steckt nur in
-dieser Datei: der Suchpfad, ein Ersatz für wxPython, eigene Einstellungen und zwei Korrekturen.
+dieser Datei: der Suchpfad, ein Ersatz für wxPython, eigene Einstellungen und ein paar Ersetzungen.
 """
 
 import importlib
@@ -11,7 +11,7 @@ import json
 import sys
 import tempfile
 import types
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -111,6 +111,76 @@ def _join_border_quickly(clamp_path: Any) -> None:
     clamp_path.fix_starting_point = fix_starting_point
 
 
+def _remember_last[T](make: Callable[[Any], T]) -> Callable[[Any], T]:
+    """Merkt sich, was ``make`` für die zuletzt benutzte Form ergab.
+
+    Ink/Stitch reicht dieselbe Form immer als dasselbe Objekt weiter. Alle Punkte zu vergleichen, wie es
+    ``lru_cache`` täte, wäre bei großen Formen selbst eine Bremse.
+    """
+    last: tuple[Any, T] | None = None
+
+    def remember(shape: Any) -> T:
+        nonlocal last
+        if last is None or last[0] is not shape:
+            last = (shape, make(shape))
+        return last[1]
+
+    return remember
+
+
+def _clamp_quickly(clamp_path: Any, tatami_fill: Any) -> None:
+    """Bereitet eine Füllfläche nur einmal für die Suche nach Wegen in ihr vor.
+
+    Ink/Stitch 3.3.0 tut es für jeden Weg neu.
+    """
+    clamp = clamp_path.clamp_path_to_polygon
+
+    @_remember_last
+    def prepared(shape: Any) -> Any:
+        return types.SimpleNamespace(
+            boundary=shape.boundary,
+            exterior=shape.exterior,
+            interiors=list(shape.interiors),
+            buffer=cache(shape.buffer),
+        )
+
+    tatami_fill.clamp_path_to_polygon = lambda path, shape: clamp(path, prepared(shape))
+
+
+def _tag_nodes_quickly(tatami_fill: Any) -> None:
+    """Ordnet alle Punkte einer Füllfläche in einem Schritt ihrer Stelle auf dem Rand zu.
+
+    Ink/Stitch 3.3.0 läuft dafür für jeden einzelnen Punkt zweimal den ganzen Rand ab.
+    """
+
+    @_remember_last
+    def border(shape: Any) -> tuple[Any, ...]:
+        """Alle Strecken des Rands: Suchbaum, Strecken, Nummer ihrer Linie und Weg vom Anfang der Linie bis dorthin."""
+        pieces: list[Any] = []
+        for line in shapely.get_parts(shape.boundary):
+            points = shapely.get_coordinates(line)
+            pieces.append(shapely.linestrings(np.stack([points[:-1], points[1:]], axis=1)))
+        starts = [np.cumsum([0.0, *shapely.length(line)[:-1]]) for line in pieces]
+        numbers = [np.full(len(line), number) for number, line in enumerate(pieces)]
+        every: Any = np.concatenate(pieces)
+        return shapely.STRtree(every), every, np.concatenate(numbers), np.concatenate(starts)
+
+    def tag(graph: Any, shape: Any, nodes: Any) -> None:
+        nodes = list(nodes)
+        if not nodes:
+            return
+        tree, pieces, numbers, starts = border(shape)
+        points = shapely.points(nodes)
+        found, near = tree.query_nearest(points)
+        nearest = np.full(len(nodes), len(pieces))
+        np.minimum.at(nearest, found, near)  # bei gleichem Abstand gilt wie im Original die erste Strecke
+        places = starts[nearest] + shapely.line_locate_point(pieces[nearest], points)
+        for node, outline, place in zip(nodes, numbers[nearest].tolist(), places.tolist(), strict=True):
+            graph.add_node(node, outline=outline, projection=place)
+
+    tatami_fill.tag_nodes_with_outline_and_projection = tag
+
+
 @cache
 def load() -> Engine:
     """Importiert Ink/Stitch einmal je Prozess."""
@@ -118,14 +188,18 @@ def load() -> Engine:
     sys.meta_path.insert(0, _WxFinder())
 
     # Eigene Einstellungen: Eine vorhandene Ink/Stitch-Installation darf das Ergebnis nicht
-    # beeinflussen und wird nicht verändert. Der Zwischenspeicher ist aus. Ink/Stitch liest die
-    # Einstellungen nur beim Import.
+    # beeinflussen und wird nicht verändert. Der Zwischenspeicher ist aus: Er läge auf
+    # der Platte und verliert die Markierungen der Stiche. Ink/Stitch liest die Einstellungen nur beim Import.
     with tempfile.TemporaryDirectory(prefix="truestitch-") as config:
         (Path(config) / "settings.json").write_text(json.dumps({"cache_size": 0}))
         with patch.object(platformdirs, "user_config_dir", lambda *_args, **_kwargs: config):
             elements = importlib.import_module("lib.elements")
             _keep_cover_tags(elements.SatinColumn)
-            _join_border_quickly(importlib.import_module("lib.utils.clamp_path"))
+            clamp_path = importlib.import_module("lib.utils.clamp_path")
+            tatami_fill = importlib.import_module("lib.stitches.tatami_fill")
+            _join_border_quickly(clamp_path)
+            _clamp_quickly(clamp_path, tatami_fill)
+            _tag_nodes_quickly(tatami_fill)
             return Engine(
                 inkex=importlib.import_module("inkex"),
                 pystitch=importlib.import_module("pystitch"),

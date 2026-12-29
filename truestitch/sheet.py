@@ -14,23 +14,29 @@ _BOBBIN = {"90wt": "Stick-Unterfaden, Stärke 90"}
 
 
 def describe(plan: Plan, profiles: Profiles) -> dict[str, Any]:
-    material = profiles.material
-    layers = material["stabilizer"]["layers"]
+    speed = profiles.material["speed_spm"]
     return {
         "hoop": choose_hoop(plan),
-        "minutes": max(1, round(plan.stitch_count() / material["speed_spm"])),  # ohne Garnwechsel und Schneiden
-        "settings": [
-            ["Stoff", material["label"]],
-            ["Vlies", f"{_STABILIZER[material['stabilizer']['type']]}, {layers} {'Lage' if layers == 1 else 'Lagen'}"],
-            ["Folie obenauf", _TOPPING[material["topping"]]],
-            ["Nadel", material["needle"]["size"]],
-            ["Oberfaden", _THREAD[material["thread"]["type"]]],
-            ["Unterfaden", _BOBBIN[material["bobbin_thread"]]],
-            ["Höchsttempo", f"{material['speed_spm']} Stiche pro Minute"],
-        ],
+        "minutes": max(1, round(plan.stitch_count() / speed)),  # ohne Garnwechsel und Schneiden
+        "settings": supplies(profiles),
         "jumps": sum(a.command != "jump" and b.command == "jump" for a, b in pairwise(plan.stitches())),
         "colors": [{"color": block.color, "stitches": block.stitch_count()} for block in plan.blocks],
     }
+
+
+def supplies(profiles: Profiles) -> list[list[str]]:
+    """Was zum Sticken auf diesem Stoff bereitliegen und eingestellt sein muss."""
+    material = profiles.material
+    layers = material["stabilizer"]["layers"]
+    return [
+        ["Stoff", material["label"]],
+        ["Vlies", f"{_STABILIZER[material['stabilizer']['type']]}, {layers} {'Lage' if layers == 1 else 'Lagen'}"],
+        ["Folie obenauf", _TOPPING[material["topping"]]],
+        ["Nadel", material["needle"]["size"]],
+        ["Oberfaden", _THREAD[material["thread"]["type"]]],
+        ["Unterfaden", _BOBBIN[material["bobbin_thread"]]],
+        ["Höchsttempo", f"{material['speed_spm']} Stiche pro Minute"],
+    ]
 
 
 def choose_hoop(plan: Plan) -> dict[str, Any]:

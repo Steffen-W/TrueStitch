@@ -1,4 +1,5 @@
 import { initCalibration } from "./calibration.js";
+import { hasEdits, initParts, withEdits } from "./parts.js";
 import { fillSheet } from "./sheet.js";
 import { alignment, fileName, middle, nearest, needlePoints, paths } from "./stitches.js";
 import { THREAD_MM, drawFabric, drawThreads, threads } from "./twin.js";
@@ -8,11 +9,16 @@ const view = $("view");
 const german = (value, digits) => value.toFixed(digits).replace(".", ",");
 const mm = (value) => `${german(value, 2)} mm`;
 
-let source = null; // { name, bytes, plate, page_mm }, plate: Nummer der Testplatte oder null
-let motif = null; // das eigene Motiv, solange eine Testplatte zu sehen ist: { name, bytes, width }
+// { name, bytes, svg, plate, cli, isUnsaved, saved, page_mm }, svg: Dokument oder null, plate: Nummer der Testplatte oder null, cli: von der
+// Kommandozeile, saved: Nacharbeit in der Datei, isUnsaved: ob sie inzwischen anders ist
+let source = null;
+let motif = null; // was nach dem Kalibrieren wieder zu sehen ist, siehe putAway
+let own = null; // das Motiv des Menschen, solange eines von der Kommandozeile zu sehen ist, siehe putAway
+let waiting = null; // Ergebnis der Kommandozeile, das erst nach dem Ausrichten des Fotos zu sehen ist
+let atWork = null; // Name des Motivs, das die Kommandozeile gerade rechnen lässt
 let plan = null;
-// Bild der fertigen Stickerei: { plate, matrix, good, points, targets }. Einheit im Motiv ist die Breite der Zeichenfläche,
-// so geht das Foto bei neuer Breite mit. `good`: letzte fertige Ausrichtung.
+// Bild der fertigen Stickerei: { url, name, size, plate, matrix, good, percent, points, targets }. Einheit im Motiv ist die
+// Breite der Zeichenfläche, so geht das Foto bei neuer Breite mit. `good`: letzte fertige Ausrichtung.
 let photo = null;
 let loadingPhoto = null; // zuletzt gewähltes Foto, solange der Browser es noch liest: { plate }
 let foreign = null; // andere Stickdatei: { blocks, middle, shift }
@@ -29,12 +35,13 @@ async function call(path, params, body, signal, type = "application/octet-stream
   });
   if (response.status === 413) throw new Error("Die Datei ist zu groß, höchstens 20 MB gehen.");
   if (response.status >= 500) throw new Error("In TrueStitch ist etwas schiefgegangen. Bitte neu starten und diese Seite neu laden.");
-  if (!response.ok) {
-    const { detail, fitting_width_mm: fittingWidth } = await response.json().catch(() => ({}));
-    const text = typeof detail === "string" ? detail : "Bitte die Eingaben prüfen.";
-    throw Object.assign(new Error(text), { status: response.status, fittingWidth });
-  }
+  if (!response.ok) throw problem(response.status, await response.json().catch(() => ({})));
   return response;
+}
+
+function problem(status, { detail, fitting_width_mm: fittingWidth }) {
+  const text = typeof detail === "string" ? detail : "Bitte die Eingaben prüfen.";
+  return Object.assign(new Error(text), { status, fittingWidth });
 }
 
 const settingFields = [...document.querySelectorAll("[data-setting]")];
@@ -44,10 +51,26 @@ function options() {
   const material = $("material").value;
   if (source.plate) return { material, plate: source.plate };
   const width = $("width").value;
+  return { material, ...(width && { width_mm: width }), ...chosenSettings() };
+}
+
+function chosenSettings() {
   const chosen = settingFields.filter((field) => (field.type === "checkbox" ? !field.checked : field.value !== ""))
     .map((field) => [field.dataset.setting, field.type === "checkbox" ? false : field.value]);
   $("settings-changed").hidden = chosen.length === 0;
-  return { material, ...(width && { width_mm: width }), ...Object.fromEntries(chosen) };
+  return Object.fromEntries(chosen);
+}
+
+/** Gegenstück zu `options`, ohne die Breite. Der Stoff wird dabei nicht gemerkt, denn den hat niemand hier gewählt. */
+function setOptions({ material, ...settings }) {
+  for (const field of settingFields) {
+    const value = settings[field.dataset.setting];
+    field.type === "checkbox" ? field.checked = value ?? true : field.value = value ?? "";
+  }
+  chosenSettings();
+  if ($("material").value === material) return;
+  $("material").value = material;
+  calibration.showQuality();
 }
 
 function say(text, isError = false) {
@@ -92,25 +115,37 @@ async function showProgress(job, signal, state = "active") {
 
 // ---- Vorlage und Stiche ----
 
-async function openSource(name, bytes, { plate = null, width = "" } = {}) {
+/** `result`: fertige Antwort { status, answer }, sonst wird gerechnet. `cli`: Das Motiv kommt von der Kommandozeile. */
+async function openSource(name, bytes, { plate = null, cli = false, isUnsaved = false, saved = null, width = "", keptPhoto = null, result = null } = {}) {
+  // Probiert die Kommandozeile dasselbe Motiv noch einmal, bleibt der Blick auf derselben Stelle.
+  const staysThere = cli && source?.cli && source.name === name && $("width").value === `${width}`;
   running?.abort();
   setReady(false);
   // Als Bild eingebunden kann eine fremde SVG keine Skripte ausführen.
   const url = URL.createObjectURL(new Blob([bytes], { type: "image/svg+xml" }));
-  const opened = source = { name, bytes, plate, page_mm: null };
+  const opened = source = { name, bytes, plate, cli, isUnsaved, saved, page_mm: null };
   if (!plate) removePhoto(); // bei Testplatten entscheidet startPlate
+  if (keptPhoto) usePhoto(keptPhoto);
+  showCliLine();
   $("width").value = width;
   $("width").placeholder = "";
-  opened.page_mm = await drawnSize(url);
+  [opened.page_mm, opened.svg] = await Promise.all([drawnSize(url), readSvg(url)]);
   if (source !== opened) return URL.revokeObjectURL(url); // inzwischen wurde eine andere Datei geöffnet
   plan = null;
+  parts.reset();
   if (!plate) $("svg-name").textContent = name;
   URL.revokeObjectURL($("layer-source").getAttribute("href"));
   for (const id of ["layer-source", "missing-source"]) $(id).setAttribute("href", url);
   draw();
-  fit();
-  await update();
-  if (!$("pointer").childElementCount) fit(); // sonst sieht sich inzwischen jemand eine Stelle an
+  if (!staysThere) fit();
+  if (!result) await update();
+  else if (result.status === 200) showPlan(result.answer);
+  else {
+    showStep("check", "failed");
+    showFailure(problem(result.status, result.answer));
+  }
+  if (!staysThere && !$("pointer").childElementCount) fit(); // sonst sieht sich inzwischen jemand eine Stelle an
+  await showWaiting(); // das Ausrichten kann auch mit dem Wechsel geendet haben
 }
 
 /** Ohne gültiges Ergebnis darf auch das alte nicht mehr herunterladbar sein. */
@@ -135,6 +170,15 @@ async function drawnSize(url) {
   return [image.naturalWidth, image.naturalHeight].map((pixels) => pixels * 25.4 / 96);
 }
 
+/** Liest anders als DOMParser auch die Zeichenkodierung. `null`: Die Datei ist beschädigt. */
+function readSvg(url) {
+  return new Promise((resolve) => {
+    const request = Object.assign(new XMLHttpRequest(), { responseType: "document", onload: () => resolve(request.responseXML) });
+    request.open("GET", url);
+    request.send();
+  });
+}
+
 async function update() {
   if (!source) return;
   running?.abort();
@@ -154,24 +198,33 @@ async function update() {
   const polling = new AbortController(); // eine späte Antwort darf das Ergebnis nicht überschreiben
   const timer = setInterval(() => showProgress(job, polling.signal).catch(() => {}), 200);
   const stopPolling = () => { clearInterval(timer); polling.abort(); };
+  let answer;
   try {
-    const answer = await (await call("plan", { job, ...options() }, source.bytes, mine.signal)).json();
+    answer = await (await call("plan", { job, name: source.name, ...options() }, source.bytes, mine.signal)).json();
     if (mine.signal.aborted) return;
-    plan = answer;
-    plan.middle = middle(plan.blocks);
   } catch (error) {
     if (mine.signal.aborted) return; // inzwischen kam eine neuere Eingabe
     stopPolling();
     await showProgress(job, mine.signal, "failed").catch(() => showStep("check", "failed"));
-    if (mine.signal.aborted) return;
-    plan = null;
-    draw();
-    say("");
-    showNotice(error);
+    if (!mine.signal.aborted) showFailure(error);
     return;
   } finally {
     stopPolling();
   }
+  showPlan(answer);
+}
+
+function showFailure(error) {
+  plan = null;
+  draw();
+  say("");
+  showNotice(error);
+}
+
+function showPlan(answer) {
+  plan = answer;
+  plan.middle = middle(plan.blocks);
+  source.saved ??= JSON.stringify(plan.edits);
   showStep("pes", "done");
   $("count").textContent = "";
   $("width").placeholder = german(plan.page_mm[0], 1);
@@ -222,9 +275,12 @@ function draw() {
   placePhoto();
   showLayers();
   $("objects").replaceChildren(...(plan?.objects ?? []).map(row));
-  showFindings(plan ? [...(plan.sheet.hoop.is_tight ? [TIGHT] : []), ...plan.findings] : []);
+  showFindings(plan?.findings ?? []);
   sewTwin();
   drawForeign();
+  parts.show(plan);
+  $("save-svg").hidden = !(plan?.edits.length || source?.isUnsaved);
+  $("reset-parts").disabled = !(plan ? plan.edits.length : source && hasEdits(source.bytes));
 }
 
 function row({ id, type, target_width_mm: target, pull_comp_mm_per_side: comp, pull_comp_source: origin }) {
@@ -236,12 +292,6 @@ function row({ id, type, target_width_mm: target, pull_comp_mm_per_side: comp, p
 }
 
 const SHOWN_FINDINGS = 3; // mehr auf einmal liest niemand
-
-const TIGHT = {
-  text: "Das Motiv reicht bis dicht an den Rand des Rahmens.",
-  advice: "Bitte etwas kleiner sticken, sonst passt es vielleicht nicht.",
-  places: [],
-};
 
 function showFindings(findings, limit = SHOWN_FINDINGS) {
   const items = findings.slice(0, limit).map(({ text, advice, places }) => {
@@ -331,10 +381,13 @@ view.addEventListener("wheel", (event) => {
 const CLICK_PIXELS = 4; // so weit darf die Hand beim Klicken zittern
 let grip = null;
 let pressed = null; // Bildschirmpunkt, solange es noch ein Klick werden kann
-let pick = null; // bekommt angeklickte Stellen: measure, align oder niemand
+let pick = null; // bekommt angeklickte Stellen: measure, align, der Schnitt im Aufbau oder niemand
+let hover = null; // bekommt die Stelle unter dem Zeiger
+let endPick = null; // räumt auf, sobald etwas anderes die Klicks bekommt
 
-function setPick(handler) {
-  pick = handler;
+function setPick(handler, { hover: onHover = null, end = null } = {}) {
+  endPick?.();
+  [pick, hover, endPick] = [handler, onHover, end];
   $("measure").setAttribute("aria-pressed", pick === measure);
   view.classList.toggle("picking", pick !== null);
   resetRuler();
@@ -342,11 +395,11 @@ function setPick(handler) {
 
 view.addEventListener("pointerdown", (event) => {
   grip = toDrawing(event);
-  pressed = pick && [event.clientX, event.clientY];
+  pressed = (pick || look === "parts") && [event.clientX, event.clientY];
   view.setPointerCapture(event.pointerId);
 });
 view.addEventListener("pointermove", (event) => {
-  if (!grip) return;
+  if (!grip) return hover?.(toDrawing(event));
   if (pressed && Math.hypot(event.clientX - pressed[0], event.clientY - pressed[1]) <= CLICK_PIXELS) return;
   pressed = null;
   const [x, y] = toDrawing(event);
@@ -354,13 +407,13 @@ view.addEventListener("pointermove", (event) => {
   box[1] += grip[1] - y;
   show();
 });
-view.addEventListener("pointerup", () => { if (pressed) pick?.(grip); });
+view.addEventListener("pointerup", () => { if (pressed) (pick ?? parts.pick)(grip); });
 for (const name of ["pointerup", "pointercancel"]) view.addEventListener(name, () => { grip = pressed = null; });
 
 // ---- Garnbild: der digitale Zwilling ----
 
 const canvas = $("twin");
-let look = "thread"; // "thread": Garnbild, "stitches": Stiche als Linien
+let look = "thread"; // "thread": Garnbild, "stitches": Stiche als Linien, "parts": Aufbau
 let sewn = null; // Fäden nach dem Zusammenziehen
 let painted = null; // Ausschnitt, den das Bild gerade zeigt
 let repaint = 0;
@@ -441,13 +494,51 @@ function setLook(name) {
   look = name;
   for (const button of document.querySelectorAll("[data-view]")) button.setAttribute("aria-pressed", button.dataset.view === name);
   for (const part of document.querySelectorAll("[data-in-view]")) part.hidden = part.dataset.inView !== name;
+  for (const part of document.querySelectorAll("[data-not-in-view]")) part.hidden = part.dataset.notInView === name;
   document.body.classList.toggle("thread", name === "thread");
+  document.body.classList.toggle("parts", name === "parts");
+  if (endPick) setPick(null); // ein Schnitt endet, Messen und Ausrichten gehen weiter
   $("blend").value = name === "thread" ? 100 : 50;
   showLayers();
   resetRuler();
   paintTwin();
 }
 for (const button of document.querySelectorAll("[data-view]")) button.addEventListener("click", () => setLook(button.dataset.view));
+
+// ---- Aufbau und Nacharbeit ----
+
+/** Die Nacharbeit steht in der SVG selbst. So rechnet der Server mit genau der Datei, die man auch sichern kann. */
+function applyEdits(edits) {
+  if (!source.svg) return undefined;
+  source.saved ??= ""; // die Datei ließ sich noch nie sticken
+  Object.assign(source, { bytes: withEdits(source.svg, edits), isUnsaved: JSON.stringify(edits) !== source.saved });
+  return update();
+}
+
+const parts = initParts({ element, apply: applyEdits, setPick, pixels: () => view.getScreenCTM().a });
+
+function save(url, name) {
+  Object.assign(document.createElement("a"), { href: url, download: name }).click();
+}
+
+$("save-svg").addEventListener("click", () => {
+  const url = URL.createObjectURL(new Blob([source.bytes], { type: "image/svg+xml" }));
+  save(url, source.name);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  Object.assign(source, { isUnsaved: false, saved: plan ? JSON.stringify(plan.edits) : "" });
+});
+
+/** Ein gemerktes Motiv und alle, zu denen es von dort zurückgeht. */
+const withOlder = (kept) => (kept ? [kept, ...withOlder(kept.own)] : []);
+const everything = () => [source, ...withOlder(motif), ...withOlder(own)];
+const unsaved = (all) => [...new Set(all.filter((kept) => kept?.isUnsaved).map(({ name }) => `„${name}“`))];
+
+function mayDiscard(all) {
+  const names = unsaved(all).join(" und ");
+  return !names || confirm(`Die Nacharbeit an ${names} ist nicht gesichert und geht verloren. Trotzdem weiter?`);
+}
+
+addEventListener("beforeunload", (event) => { if (unsaved(everything()).length) event.preventDefault(); });
 
 // ---- Messen ----
 
@@ -485,8 +576,9 @@ function snap(at) {
 }
 
 $("measure").addEventListener("click", () => {
-  if (pick === align) stopAligning();
-  setPick(pick === measure ? null : measure);
+  const next = pick === measure ? null : measure;
+  if (pick === align) endAligning();
+  setPick(next);
 });
 
 // ---- Foto ----
@@ -518,26 +610,40 @@ async function openPhoto(file) {
   const size = [image.naturalWidth, image.naturalHeight];
   const page = [1, (pageSize()[1] || pageWidth()) / pageWidth()];
   const scale = Math.min(page[0] / size[0], page[1] / size[1]);
-  photo = { plate: opened.plate, good: [scale, 0, 0, scale, ...page.map((side, axis) => (side - scale * size[axis]) / 2)] };
-  for (const [name, value] of [["width", size[0]], ["height", size[1]], ["href", url]]) $("photo").setAttribute(name, value);
-  $("photo-name").textContent = file.name;
-  $("photo-blend").parentElement.hidden = $("photo-actions").hidden = false;
+  const good = [scale, 0, 0, scale, ...page.map((side, axis) => (side - scale * size[axis]) / 2)];
+  usePhoto({ url, name: file.name, size, plate: opened.plate, matrix: good, good, percent: 100 });
   $("photo-tools").open = true; // nach dem Hineinziehen sollen die Knöpfe dazu zu sehen sein
   startAligning();
 }
 
+function usePhoto(next) {
+  photo = next;
+  const { url, name, size: [width, height] } = photo;
+  for (const [key, value] of Object.entries({ width, height, href: url })) $("photo").setAttribute(key, value);
+  $("photo-name").textContent = name;
+  $("photo-blend").parentElement.hidden = $("photo-actions").hidden = false;
+  showPhoto(photo.percent);
+}
+
 function removePhoto() {
   loadingPhoto = null;
-  if (!photo) return;
+  if (photo) URL.revokeObjectURL(takePhoto().url);
+}
+
+/** Nimmt das Foto aus dem Bild. `usePhoto` legt es genauso wieder hin. */
+function takePhoto() {
+  if (!photo) return null;
   if (pick === align) stopAligning();
+  const taken = photo;
   photo = null;
-  URL.revokeObjectURL($("photo").getAttribute("href"));
   $("photo").removeAttribute("href");
   $("photo-name").textContent = "JPG oder PNG, gerade von oben";
   $("photo-blend").parentElement.hidden = $("photo-actions").hidden = true;
+  return taken;
 }
 
 function startAligning() {
+  if (look === "parts") setLook("thread"); // ausgerichtet wird an der Stickerei
   Object.assign(photo, { matrix: photo.good, points: [], targets: [] });
   $("guide").hidden = false;
   setPick(align);
@@ -551,6 +657,11 @@ function stopAligning() {
   setPick(null);
   photo.matrix = photo.good;
   showPhoto(50);
+}
+
+function endAligning() {
+  stopAligning();
+  showWaiting();
 }
 
 /** Zeigt abwechselnd nur das Foto und nur die Stickerei, damit klar ist, worauf man klickt. */
@@ -568,6 +679,7 @@ function placePhoto() {
 }
 
 function showPhoto(percent) {
+  photo.percent = percent;
   placePhoto();
   $("photo-blend").value = percent;
   $("photo").style.opacity = percent / 100;
@@ -587,7 +699,7 @@ function align(clicked) {
     targets.push(at);
     if (targets.length === 2) {
       photo.good = alignment(points, targets);
-      return stopAligning();
+      return endAligning();
     }
     const [a, b, c, d] = photo.matrix;
     const [x, y] = points[0];
@@ -597,9 +709,90 @@ function align(clicked) {
 }
 
 $("align").addEventListener("click", startAligning);
-$("remove-photo").addEventListener("click", removePhoto);
-$("stop-aligning").addEventListener("click", stopAligning);
+$("remove-photo").addEventListener("click", () => { removePhoto(); showWaiting(); });
+$("stop-aligning").addEventListener("click", endAligning);
 $("photo-blend").addEventListener("input", () => showPhoto(Number($("photo-blend").value)));
+
+// ---- Kommandozeile ----
+
+/** Merkt sich das Motiv samt Einstellungen und Foto, damit `bringBack` es später genauso zeigt. */
+function putAway() {
+  const { name, bytes, cli, isUnsaved, saved } = source;
+  return { name, bytes, cli, isUnsaved, saved, options: options(), photo: takePhoto(), own };
+}
+
+async function bringBack(kept) {
+  own = kept.own;
+  setOptions(kept.options);
+  const { name, bytes, cli, isUnsaved, saved, result, photo: keptPhoto, options: { width_mm: width } } = kept;
+  await openSource(name, bytes, { cli, isUnsaved, saved, width, keptPhoto, result });
+}
+
+/** Zeigt, was die Kommandozeile berechnet hat, aber stört niemanden beim Kalibrieren oder Ausrichten. */
+async function showCli(news) {
+  if (pick === align) {
+    waiting = news;
+    return;
+  }
+  const { name, svg, options, status, answer } = news;
+  const bytes = Uint8Array.from(atob(svg), (letter) => letter.charCodeAt(0));
+  const isCalibrating = document.body.classList.contains("calibrating");
+  const before = isCalibrating ? motif : putAway();
+  const isSame = before.cli && isEqual(new Uint8Array(before.bytes), bytes);
+  // Das Motiv des Menschen bleibt gemerkt, egal wie viele Ergebnisse noch kommen. Hat er eines davon geändert, gilt
+  // auch das als seines.
+  const isReplaced = isSame || (before.cli && !before.isUnsaved);
+  const next = {
+    name, bytes, cli: true, options,
+    ...(isSame && { isUnsaved: before.isUnsaved, saved: before.saved }),
+    ...(isReplaced ? { own: before.own, photo: before.photo } : { own: before, photo: null }),
+  };
+  if (isCalibrating) {
+    motif = next; // danach wird neu gerechnet, vielleicht mit neuen Messwerten
+    showCliLine();
+  } else await bringBack({ ...next, result: { status, answer: JSON.parse(answer) } });
+}
+
+const isEqual = (a, b) => a.length === b.length && a.every((value, i) => value === b[i]);
+
+function showWaiting() {
+  const news = waiting;
+  waiting = null;
+  return news && showCli(news);
+}
+
+function showCliLine() {
+  const later = waiting ? ["Ausrichten", waiting] : source?.plate && motif?.cli ? ["Kalibrieren", motif] : null;
+  $("cli").hidden = !(atWork || later || source?.cli);
+  $("cli").querySelector("p").textContent = atWork ? `Die Kommandozeile rechnet: ${atWork} …`
+    : later ? `Von der Kommandozeile: ${later[1].name}. Zu sehen nach dem ${later[0]}.`
+      : `Von der Kommandozeile: ${source?.name}`;
+  $("back").hidden = !source?.cli;
+}
+
+$("back").addEventListener("click", () => {
+  if (!mayDiscard([source])) return undefined;
+  waiting = null;
+  return bringBack(own);
+});
+
+/** Fragt immer wieder nach Neuem. Der Server antwortet erst, wenn es etwas gibt, oder nach einer Weile. */
+async function followCli(since) {
+  for (;;) {
+    // Verdeckte Seiten fragen nicht, denn ein Browser hält nur wenige Verbindungen gleichzeitig offen
+    while (document.hidden) await new Promise((wake) => document.addEventListener("visibilitychange", wake, { once: true }));
+    try {
+      const news = await (await call("live", { since })).json();
+      since = news.number;
+      atWork = news.running;
+      if (news.result) await showCli(news.result);
+    } catch {
+      atWork = null;
+      await new Promise((wake) => setTimeout(wake, 3000)); // TrueStitch ist beendet, vielleicht startet es wieder
+    }
+    showCliLine();
+  }
+}
 
 // ---- Bedienung ----
 
@@ -633,16 +826,22 @@ async function open(file) {
     return calibration.leave(async () => { await openMotif(); await openForeign(file); });
   }
   if (!/\.svg$/i.test(file.name)) return openPhoto(file); // passt auch zu Testplatten
+  if (!mayDiscard(everything())) return;
   const bytes = await file.arrayBuffer();
-  await calibration.leave(() => { motif = null; return openSource(file.name, bytes); });
+  await calibration.leave(() => {
+    const last = motif ?? { cli: source?.cli, own };
+    if (last.cli) setOptions(withOlder(last).at(-1).options); // was die Kommandozeile eingestellt hat, galt nur für ihr Motiv
+    motif = own = waiting = null;
+    return openSource(file.name, bytes);
+  });
 }
 
 /** Zurück von der Testplatte zum eigenen Motiv. */
 async function openMotif() {
   if (!motif) return; // es ist schon zu sehen
-  const { name, bytes, width } = motif;
+  const kept = motif;
   motif = null;
-  await openSource(name, bytes, { width });
+  await bringBack(kept);
 }
 
 for (const [id, openChosen] of [["svg-file", open], ["foreign-file", open], ["photo-file", openPhoto]]) {
@@ -729,10 +928,8 @@ document.querySelector("[data-layer=hoop]").addEventListener("change", fit);
 document.querySelector("[data-layer=missing]").addEventListener("change", showUncovered);
 
 $("download").addEventListener("click", () => {
-  const link = document.createElement("a");
-  link.href = `data:application/octet-stream;base64,${plan.pes}`;
-  link.download = `${source.plate ? `platte${source.plate}-${$("material").value}` : fileName(source.name)}.pes`;
-  link.click();
+  const name = source.plate ? `platte${source.plate}-${$("material").value}` : fileName(source.name);
+  save(`data:application/octet-stream;base64,${plan.pes}`, `${name}.pes`);
 });
 
 // ---- Kalibrieren ----
@@ -740,11 +937,13 @@ $("download").addEventListener("click", () => {
 const calibration = initCalibration({
   call,
   focus,
+  update,
   material: () => ({ id: $("material").value, label: $("material").selectedOptions[0].textContent }),
   /** Räumt das vorige Bild weg. Schlägt das Laden fehl, bleibt so nichts Falsches stehen. */
   startPlate() {
-    if (source && !source.plate) motif = { name: source.name, bytes: source.bytes, width: $("width").value };
+    if (source && !source.plate) motif = putAway();
     if ((loadingPhoto ?? photo)?.plate !== chosenPlate()) removePhoto(); // Speichern zeichnet dieselbe Platte neu
+    if (look === "parts") setLook("thread"); // an einer Testplatte gibt es nichts zu ändern
     running?.abort();
     source = null;
     clearPlan("Testplatte wird geladen …");
@@ -771,5 +970,10 @@ try { // sonst landeten Messwerte nach dem Neuladen beim falschen Stoff
 } catch { /* der Browser sperrt den Speicher */ }
 await calibration.showQuality();
 const example = await (await call("example", {})).arrayBuffer();
+const now = await (await call("live", {})).json();
+// Beim Neuladen geht es mit dem Ergebnis der Kommandozeile weiter, falls es zuletzt zu sehen war
+const isCliNext = !source && now.motif?.origin === "cli"; // eine schon hineingezogene Datei geht vor
+if (isCliNext) source = { name: "truestitch.svg", bytes: example, plate: null, cli: false, page_mm: null };
+else if (!source) openSource("truestitch.svg", example);
 $("show-calibration").disabled = false; // erst jetzt gibt es einen Stoff und ein Motiv, zu dem es zurückgeht
-if (!source) await openSource("truestitch.svg", example); // eine schon hineingezogene Datei geht vor
+followCli(isCliNext ? 0 : now.number);

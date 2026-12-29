@@ -6,7 +6,7 @@
 SVG (die Datei bleibt unverändert)
       |
       v
-drawing.py    aufbereiten, schmale Flächen in Spalten zerlegen (columns.py)
+drawing.py    aufbereiten, Nacharbeit anwenden (rework.py), schmale Flächen in Spalten zerlegen (columns.py)
       |
       v
 digitize.py   Stichart, Unterlage und Zugabe je Form  <----  Profile, Messwerte, Feineinstellungen
@@ -40,6 +40,8 @@ Aufbau in [`plan.py`](../truestitch/plan.py):
 | Farbblock (`blocks`) | Garnfarbe und Stiche in Stickreihenfolge |
 | Stich | x und y in mm, Befehl, Lage, Form |
 | Ausgelassenes (`skipped`) | Grund, Rat und Stelle |
+| Teil (`parts`) | Umriss, Mittellinie, Spalten und Ecken für die Ansicht *Aufbau*, in Einheiten und Reihenfolge der Zeichnung |
+| Nacharbeit (`edits`, `misfits`) | was von Hand festgelegt ist und was davon sich nicht umsetzen ließ |
 
 Befehle sind `stitch`, `jump`, `trim`, `color_change` und `stop`. Lagen sind `cover` (Deckstich),
 `underlay` (Unterlage), `travel` (Verbindung in einer Satinspalte) und `lock` (Vernähstich).
@@ -116,24 +118,94 @@ für jeden zusammenhängenden Teil einer Fläche:
 
 1. Mittellinie aus einem Voronoi-Diagramm des Umrisses. Äste, die nur in eine Ecke laufen, fallen weg.
 2. An Ecken und Kreuzungen trennen, denn dort hat ein Strich keine eindeutige Breite.
-3. Striche verlängern und verbinden: Was geradeaus geht, läuft durch, der Rest stößt an.
+3. Striche verlängern und verbinden: Was geradeaus geht, läuft durch, der Rest stößt an. An einer Ecke läuft die
+   Naht herum, solange der schräge Stich in die Spitze höchstens 6 mm lang wird. Das reicht bei einem Knick von 60°
+   bis 5,2 mm Strichbreite, bei 90° bis 4,2 mm, bei 120° bis 3 mm und bei 140° bis 2 mm. Die Stiche drehen sich davor
+   und danach gleichmäßig. Breitere und spitzere Ecken teilt TrueStitch: Ein Strich reicht bis außen, der andere
+   stößt an. Passen die Spalten mit durchlaufenden Ecken nicht zur Form, versucht es alle geteilt.
 4. **Prüfen, welcher Stich besser passt.** Was den Spalten fehlt und was übersteht, darf zusammen höchstens
    5 % der Form ausmachen, und keine Lücke darf länger sein als das 1,5-Fache der Strichbreite. Sonst bleibt
    sie eine Fläche.
-5. Enden 0,2 mm vor dem Umriss setzen, denn der letzte Faden ragt um seine halbe Dicke darüber hinaus.
+5. Enden 0,2 mm vor dem Umriss setzen, denn der letzte Faden ragt um seine halbe Dicke darüber hinaus. Endet
+   ein Strich gerade, liegt der letzte Stich genau an dieser Kante, auch wenn sie schräg ist. Die Stiche davor
+   drehen sich auf einem kurzen Stück dorthin.
+
+**Ganz feine Formen** werden ein Laufstich auf der Mittellinie, ein Zug durch die ganze Form. Er läuft jeden
+Strich einmal hin und einmal zurück, deshalb braucht er keinen Sprung und ist überall gleich dick. Das gilt immer
+für die ganze zusammenhängende Form: im Mittel unter 0,5 mm breit, oder unter 1 mm, wenn Satin nicht passt. Als
+Füllstich liefen solche Buchstaben zu. Nur Punkte und Reste unter 0,05 mm Breite bleiben Flächen.
 
 Der Füllstich deckt eine Form fast immer genauer ab, schmale Buchstaben sehen damit aber stufig aus. Deshalb
-gewinnt nicht der genauere Stich, sondern Satin, sobald er genau genug ist. Für die Breite gelten fast dieselben
-Grenzen wie bei Linien: Genau 6 mm werden noch Satin, genau 1 mm dagegen bleibt eine Fläche. Erst ab 1,001 mm
-wird daraus Satin, damit durch Runden kein Laufstich entsteht. Die 5 % stehen unter `narrow_area` in
+gewinnt nicht der genauere Stich, sondern Satin, sobald er genau genug ist. Nach oben gilt dieselbe Grenze wie
+bei Linien, genau 6 mm werden noch Satin. Nach unten reicht er bis 0,5 mm statt 1 mm: Mit der Zugabe für den
+Stoff ist die Naht dann rund 0,9 mm breit, ein Laufstich wirkte neben kräftigeren Buchstaben zu dünn. Einzelne
+Querstriche dürfen noch dünner sein, damit nicht der ganze Buchstabe an ihnen scheitert. `satin_from_share` (0,5
+der Laufstichgrenze) und die 5 % stehen unter `narrow_area` in
 [`standard.json`](../profile/digitalisierung/standard.json). Kreise mit kleinem Loch bleiben Flächen, denn alle
 Stiche träfen sich dort in der Mitte. Formen, die allein schon größer sind als das größte Muster der Maschine,
 werden gar nicht erst zerlegt.
 
-Gemessen an 60 Zeichen (A–Z, a–z ohne j und q, 0–9) je Schrift [Messwert, 29.12.2026]: Bei fünf Schriften ohne
-Serifen mit Strichen über 1 mm wurden 405 von 420 vollständig zu Satin, bei einer mit Serifen und 12 mm Höhe
-47 von 60. Dort mischen sich beide Stiche in einem Wort. Je Zeichen dauert das 10 bis 20 ms.
+Gemessen an 62 Zeichen (A–Z, a–z, 0–9) je Schrift [Messwert, 29.12.2026]: Bei sieben Schriften ohne Serifen
+wurden mit 0,6 bis 3 mm breiten Strichen je Breite 417 bis 426 von 434 vollständig zu Satin, mit 0,4 mm 420 zu
+Laufstich. Bei einer mit Serifen waren es 54 bis 58 von 62. Am häufigsten bleiben Punkte auf i und j sowie
+fettes a, g und m Flächen, beide Stiche mischen sich dann in einem Wort. Je Zeichen dauert das 10 bis 25 ms.
 Beschnittene Flächen und die Testplatten bleiben unverändert.
+
+## Nacharbeit
+
+Was in der Ansicht *Aufbau* geändert ist, steht als Liste in der SVG selbst ([`edits.py`](../truestitch/edits.py)). So
+bleibt es bei jeder Breite und beim Weitergeben erhalten, und Oberfläche, Kommandozeile und Texteditor benutzen
+dasselbe. Andere Programme lassen den Eintrag in Ruhe:
+
+```xml
+<metadata><nacharbeit xmlns="urn:truestitch">[
+  {"form": "wort", "cut": [[12.5, 4], [14, 9.2]]},
+  {"form": "wort", "at": [13, 6], "stitch": "fill", "angle_deg": 45},
+  {"form": "wort", "at": [20, 5], "corner": "joined"}
+]</nacharbeit></metadata>
+```
+
+| Eintrag | Wirkung |
+|---|---|
+| `cut` | schneidet eine Fläche zwischen zwei Punkten an ihrem Rand durch |
+| `stitch` | `satin`, `running` (Linie), `fill` (Fläche) oder `skip` (weglassen), sonst automatisch |
+| `angle_deg` | Richtung der Reihen einer Fläche |
+| `corner` | `joined`: Die Naht läuft um die Ecke herum, `split`: Sie setzt dort neu an |
+
+- Punkte zählen in Einheiten der SVG. `form` ist die `id` oder ohne sie die Stelle in der Zeichnung, zum Beispiel
+  `form3`. `at` ist irgendein Punkt im gemeinten Teil.
+- Die Einträge gelten der Reihe nach. Eine Stichart von vor einem Schnitt behalten deshalb beide Teile.
+- Getrennte Teile reichen je 0,3 mm über den Schnitt, sonst klaffte dort eine Lücke. Trennt ein Schnitt nichts, wie
+  bei einem Ring, setzt die Naht dort nur neu an.
+- Von Hand gewählter Satin darf breiter und ungenauer sein, bis 9 mm im Mittel und 30 % Abweichung.
+- Was nicht mehr zur Zeichnung passt oder nicht geht, meldet ein Hinweis, der Rest gilt.
+
+## Reihenfolge
+
+[`order.py`](../truestitch/order.py) ordnet die Formen vor dem Sticken:
+
+1. **Das Bild bleibt gleich.** Was sich überdeckt oder weniger als 0,5 mm Abstand hat, behält seine
+   Reihenfolge, auch über Farben hinweg. Über einen Schnitt oder Halt aus der SVG wandert nichts. Nur Teile
+   derselben gezeichneten Form sind untereinander frei, denn sie haben eine Farbe und in der Zeichnung keine
+   Reihenfolge.
+2. **Gleiche Farben zusammen.** Jede Form kommt in den frühesten Farbblock, der das erlaubt. Es werden nie
+   mehr Blöcke als in der Zeichnung.
+3. **Kurze Sprünge.** Im Block werden Formen, ganze Buchstaben und Abschnitte so lange versetzt oder
+   umgedreht, bis der Weg nicht mehr kürzer wird. Ein Laufstich beginnt dabei an dem Ende, das besser liegt.
+   Um in der Reihenfolge der Zeichnung zu bleiben, darf jeder Übergang 2 mm länger sein. So entstehen Zeilen
+   am Stück, abwechselnd vorwärts und rückwärts.
+
+Das Ergebnis ist nicht immer der kürzeste Weg, aber nah daran. Summe aller Sprünge [Messwert, 29.12.2026]:
+
+| Motiv | in Reihenfolge der Zeichnung | geordnet |
+|---|---|---|
+| Testmotiv | 61 mm | 46 mm |
+| drei Zeilen Schrift, 24 mm hoch | 257 mm | 135 mm |
+| Wort mit Serifen, 26 mm hoch | 107 mm | 51 mm |
+| 96 kleine Formen, zufällig gezeichnet | 5374 mm | 578 mm |
+
+Für 500 Formen einer Farbe dauert das rund 0,2 s. Mehr als 1000 je Block werden in Gruppen geordnet. Die
+Testplatten bleiben unverändert.
 
 ## Werte für Ink/Stitch
 
@@ -175,7 +247,8 @@ Kanten mit gleich vielen, paarweise passenden Punkten vor [4].
 
 ### Laufstich und Sprünge
 
-Linien unter 1 mm werden ein einfacher Laufstich mit 2 mm Stichlänge.
+Linien unter 1 mm werden ein einfacher Laufstich mit 2 mm Stichlänge. `running_stitch_tolerance_mm` ist 0,05
+statt 0,1, damit enge Bögen kleiner Buchstaben rund bleiben.
 
 **Kurze Lücken.** Ist der Weg zwischen zwei Formen höchstens 3 mm lang, setzt Ink/Stitch ohne weitere Vorgabe
 keinen Sprung, sondern einen normalen Verbindungsstich [Quellcode] [5]. Zwischen Buchstaben läge der sichtbar
@@ -229,13 +302,21 @@ Datei und schreibt Parameter um [3].
 | Motiv | Zeit | Gemessen |
 |---|---|---|
 | Testmotiv | 0,2 s, dazu einmalig 0,2 s zum Laden | 28.12.2026 |
-| gefüllter Kreis, 50 mm | 2 s | 28.12.2026 |
-| gefüllter Kreis, 100 mm | 9,3 s | 28.12.2026 |
-| gefüllte Ellipse, 248 × 148 mm | 30 s mit Programmstart | 29.12.2026 |
+| gefüllter Kreis, 50 mm | 0,8 s | 29.12.2026 |
+| gefüllter Kreis, 100 mm | 2,7 s | 29.12.2026 |
+| gefüllte Ellipse, 248 × 148 mm | 11 s | 29.12.2026 |
 
-Der größte Bremser war eine einzelne Hilfsfunktion von Ink/Stitch. TrueStitch ersetzt sie
-durch eine gleichwertige. Ohne sie braucht der Kreis mit 100 mm 19,7 s, bei gleichen Stichen
-[Messwert, 28.12.2026].
+Ohne Eingriff braucht Ink/Stitch für den Kreis mit 100 mm 19,7 s [Messwert, 28.12.2026]. Fast die ganze Zeit
+steckt in wenigen Hilfsfunktionen, die für jeden Punkt oder Weg den ganzen Rand neu ablaufen. TrueStitch
+ersetzt sie in [`inkstitch.py`](../truestitch/inkstitch.py) durch gleichwertige, bei gleichen Stichen.
+
+Gemerkt wird nur im Arbeitsspeicher:
+
+- **Die letzten acht Ergebnisse** behält der Server. Zurück zu einer früheren Breite oder einem früheren Stoff
+  geht es ohne neue Berechnung.
+- **Die Formen des letzten Motivs** behält der Rechenprozess. Nach einer Änderung rechnet er nur Formen neu, die
+  sie betrifft. Dazu gehören oft auch die folgenden, denn wo eine Form beginnt, hängt vom Ende der vorherigen ab.
+  Eine neue Breite ändert jede Form.
 
 ### Rechenprozess
 
@@ -248,12 +329,26 @@ Berechnungen werden abgebrochen, und ein Absturz von Ink/Stitch beendet TrueStit
 - **Ein Motiv auf mehrere Prozesse zu verteilen geht nicht ohne Weiteres:** Wo eine Form
   beginnt, hängt vom Ende der vorherigen ab.
 
+### Kommandozeile und offene Seiten
+
+Läuft die Oberfläche, rechnet die Kommandozeile nicht selbst, sondern schickt ihren Auftrag an denselben Server
+([`command.py`](../truestitch/command.py)). Offene Seiten fragen dort laufend nach Neuem. Der Server antwortet erst, wenn
+es etwas gibt, spätestens nach 25 s ([`live.py`](../truestitch/live.py)). Sie zeigen dann die fertige Antwort, ohne noch
+einmal zu rechnen.
+
+- Beide Seiten vergleichen vorher Version und Quellcode. Weichen sie ab, rechnet die Kommandozeile selbst und sagt es.
+- Der Server nimmt Aufträge und Messwerte nur von der eigenen Seite und von Programmen auf diesem Rechner an. Schickt
+  der Browser eine fremde Herkunft mit (`Origin`), lehnt er ab. Sonst könnte jede offene Webseite Aufträge abgeben.
+- Das PNG zeichnet [`picture.py`](../truestitch/picture.py) ohne Browser. Es ist einfacher als das
+  [Garnbild](05-digitaler-zwilling.md) der Oberfläche, rechnet aber mit demselben Verzug.
+- Beim Kalibrieren rechnet und speichert die Kommandozeile immer selbst, in denselben Dateien wie die Oberfläche. Was als
+  Nächstes zu tun ist, entscheidet für beide [`guide.py`](../truestitch/guide.py).
+
 ## Nachvollziehbarkeit
 
-Die [Kommandozeile](06-oberflaeche.md#kommandozeile) legt zu jeder PES eine JSON-Datei mit gleichem Namen
-ab: Prüfsumme der SVG, Ink/Stitch-Version, Profile, geltende Einstellungen, Stand der Kalibrierung, Hinweise
-und der ganze Stichplan. Wer in der Oberfläche herunterlädt, bekommt nur die PES. Dort hält der
-Stickzettel Rahmen, Material und Garnfolge fest.
+Was eine PES nicht enthält, hält in der Oberfläche der Stickzettel fest: Rahmen, Material und Garnfolge. Auf der
+[Kommandozeile](06-oberflaeche.md#kommandozeile) nennt `--json` Stoff, geltende Einstellungen, Stand der Messwerte,
+Hinweise, Formen und Nacharbeit.
 
 [`beispiele/projekt.json`](../beispiele/projekt.json) ist ein früher Entwurf. TrueStitch liest und schreibt
 dieses Format nicht.

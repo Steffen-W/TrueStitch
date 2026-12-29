@@ -160,14 +160,6 @@ def test_crossing_letters_on_an_area_are_fine(profiles: Profiles, tmp_path: Path
     assert check(plan_of(tmp_path, profiles, *shapes), profiles) == []
 
 
-def test_avoidable_color_change_is_found(profiles: Profiles, tmp_path: Path) -> None:
-    apart = [line("M5 5H25"), line("M5 15H25", color=BLUE), line("M5 25H25")]
-    (finding,) = check(plan_of(tmp_path, profiles, *apart), profiles)
-    assert finding.rule == "avoidable_color_changes"
-    crossing = [line("M5 5H25"), line("M10 2V30", color=BLUE), line("M5 25H25")]
-    assert check(plan_of(tmp_path, profiles, *crossing), profiles) == []
-
-
 def with_thread(plan: Plan, *points: tuple[float, float]) -> Plan:
     """Hängt an den letzten Einstich weitere an, ohne Sprung dazwischen."""
     *others, last = plan.blocks
@@ -241,7 +233,7 @@ def test_broken_rule_costs_only_its_hint(profiles: Profiles, tmp_path: Path, mon
 def test_broken_shape_is_left_out(profiles: Profiles, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     """Der Faden unter der fehlenden Form gilt nicht als offen, die übrigen Formen werden geprüft."""
     layers = [area(5, 5, 20, 20, color) for color in (RED, BLUE, WHITE)]
-    plan = plan_of(tmp_path, profiles, *layers, line("M40 10H60", 3))
+    plan = plan_of(tmp_path, profiles, *layers, line("M40 10H60", 3, WHITE))
     plan = with_thread(plan, (60, 11), (40, 11))
     reconstruct = rules._shape
     broken = plan.objects[-1]

@@ -11,15 +11,14 @@ from typing import Any
 import pytest
 from fastapi.testclient import TestClient
 
-from truestitch import calibration, plate
+from truestitch import calibration, guide, plate, server
 from truestitch.calibration import Readings
 from truestitch.digitize import Result, digitize
 from truestitch.plan import bounds
 from truestitch.profiles import PROFILE_DIR, Profiles, machine
-from truestitch.server import app
 
 SHIRT = "tshirt_jersey"
-client = TestClient(app, base_url="http://localhost")
+client = TestClient(server.app, base_url="http://localhost")
 
 
 def _stitch(tmp_path: Path, number: int) -> Result:
@@ -194,7 +193,7 @@ def test_contradicting_wedges_are_refused(calibration_folder: Path) -> None:
     marks[0], marks[1] = 14, 2  # 1,4 mm und 1,1 mm sichtbar
     with pytest.raises(ValueError, match="Keil 1 und 2"):
         _save(Readings(wedges=[marks]))
-    assert not calibration_folder.exists()
+    assert not list(calibration_folder.glob("*.json"))
 
 
 def test_changed_plate_drops_everything_built_on_it() -> None:
@@ -295,7 +294,7 @@ def test_older_window_cannot_overwrite_newer_readings() -> None:
     second = client.post("/api/calibration", params=params | {"revision": both}, json={"note": "blau"})
     assert (first.status_code, second.status_code) == (200, 409)
     assert "anderen Fenster" in second.json()["detail"]
-    assert client.get("/api/calibration", params=params).json() == first.json()
+    assert client.get("/api/calibration", params=params).json() | {"dropped": ""} == first.json()
     again = params | {"revision": first.json()["revision"]}
     assert client.post("/api/calibration", params=again, json={"note": "blau"}).status_code == 200
 
@@ -319,7 +318,7 @@ def test_page_saves_and_deletes_readings() -> None:
     params["revision"] = client.get("/api/calibration", params=params).json()["revision"]
     answer = client.post("/api/calibration", params=params, json=body).json()
     assert answer["date"]
-    assert client.get("/api/calibration", params={"material": SHIRT}).json() == answer
+    assert client.get("/api/calibration", params={"material": SHIRT}).json() | {"dropped": ""} == answer
     params["revision"] = answer["revision"]
     assert client.post("/api/calibration", params=params, json={}).json()["date"] is None
 
@@ -397,3 +396,62 @@ def test_unreadable_file_does_not_hide_an_update(calibration_folder: Path, monke
     monkeypatch.setattr("truestitch.plate.VERSION", 99)
     with pytest.raises(calibration.Conflict):
         calibration.save(SHIRT, Readings(fill_wedge=7), before["revision"])
+
+
+def test_dropped_values_are_reported() -> None:
+    def save(**values: Any) -> str:
+        readings = Readings.model_validate(values)
+        return calibration.save(SHIRT, readings, calibration.describe(SHIRT)["revision"])
+
+    wedges = {"wedges": [_marks(-0.1)]}
+    both = wedges | {"control": [10] * 6}
+    assert save(**wedges) == save(**both) == save(**both, fill_field=1) == ""
+    assert save(wedges=[_marks(-0.2)], control=[10] * 6) == guide.WIDTH_CHANGED
+    assert save(**both, satin_field=1) == guide.SATIN_CHANGED
+    assert save(satin_field=2) == ""  # es gab nichts mehr, was wegfallen konnte
+
+
+def test_names_of_readings() -> None:
+    second = [None, *_marks(-0.2)[1:]]
+    readings = Readings(satin_field=0, wedges=[_marks(-0.1), second], control=[10, *[None] * 5], note="blau")
+    names = readings.by_name()
+    assert set(names) == set(guide.QUESTIONS)
+    assert (names["wedge1"], names["second_wedge1"], names["second_wedge12"], names["control1"]) == (9, None, 8, 10)
+    assert Readings.from_names(names) == readings
+    assert Readings.from_names({}) == Readings()
+
+
+def test_questions_lie_on_the_plate() -> None:
+    for number, prefix in ((1, ""), (2, "wedge"), (3, "control")):
+        places = plate.build(number, Profiles.load(SHIRT)).readings
+        assert {name.replace("keil", prefix) for name in places} <= set(guide.QUESTIONS)
+        captions = guide.CAPTIONS[number]
+        assert set(captions) <= {"", *places}
+        assert all(text.isascii() for text in captions.values())  # die Schrift im Bild kennt keine Umlaute
+
+
+def test_page_and_guide_use_the_same_words() -> None:
+    page = (server.WEB_DIR / "index.html").read_text(encoding="utf-8")
+    for name in ("fill_wedge", "satin_field", "line_field", "fill_field"):
+        label = guide.QUESTIONS[name]["question"].split(":")[0]
+        assert f"<label>{label}: {guide.CAPTIONS[1][name]} " in page
+
+
+def _advice(plate_number: int, **readings: Any) -> str:
+    _save(Readings())
+    _save(Readings.model_validate(readings))
+    return str(calibration.describe(SHIRT)["advice"][plate_number - 1])
+
+
+def test_advice_after_the_control() -> None:
+    low, high = _marks(-0.3), _marks(-0.1)
+    too_wide = [13.0] * 6
+    assert "„2. Mal“" in _advice(3, wedges=[low], control=too_wide)
+    assert "das 1. Mal ersetzen" in _advice(3, wedges=[low, high], control=too_wide)
+    assert "das 2. Mal ersetzen" in _advice(3, wedges=[high, low], control=too_wide)
+    assert "das 1. Mal ersetzen" in _advice(3, wedges=[high, low], control=[7] * 6)
+    assert "Bestanden: höchstens 0,10 mm" in _advice(3, wedges=[low], control=[11] * 6)
+    assert "fehlt noch Keil 6" in _advice(3, wedges=[low], control=[10] * 5 + [None])
+    apart = _marks(0)
+    apart[2] = 7
+    assert _advice(2, wedges=[_marks(0), apart]).startswith("Keil 3: Die beiden Male")

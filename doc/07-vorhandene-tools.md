@@ -51,7 +51,7 @@ Garn also eher dicht.
 | gleicher Füllwinkel für gleichmäßigen Glanz | ja, einstellbar |
 | feine Linien als dreifacher Laufstich | nein, einfacher Laufstich |
 | Striche unter 1,2 mm auf Maschenware verbreitern | nein, die Vorlage bleibt, wie sie ist |
-| jede Farbe nur ein Block | nein, die Lagen gehen vor; ein Hinweis nennt vermeidbare Farbwechsel |
+| jede Farbe nur ein Block | so weit es die Lagen erlauben |
 
 Geprüfter Stand Embroidery Magic: Commit `360489d`, Dateien `vectorize.py`,
 `export.py`, `fabrics.py`, `svg_out.py`.

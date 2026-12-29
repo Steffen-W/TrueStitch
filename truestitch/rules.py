@@ -22,6 +22,7 @@ from shapely.geometry.base import BaseGeometry
 
 from truestitch.plan import Bounds, Plan, Skipped, Stitch, StitchObject
 from truestitch.profiles import Profiles, rules
+from truestitch.sheet import choose_hoop
 
 MAX_PLACES = 20
 
@@ -41,7 +42,7 @@ Point = tuple[float, float]
 
 @dataclass(frozen=True, slots=True)
 class Finding:
-    rule: str  # Kennung der Regel, wie in pruefregeln.json, „skipped“ oder „incomplete“
+    rule: str  # Kennung der Regel, wie in pruefregeln.json, „skipped“, „edit“ oder „incomplete“
     text: str
     advice: str
     places: tuple[Bounds, ...]  # wichtigste zuerst; leer, wenn es das ganze Motiv betrifft
@@ -66,8 +67,9 @@ def check(plan: Plan, profiles: Profiles) -> list[Finding]:
     limits = rules()
     warning, hint = limits["warning"], limits["hint"]
     shapes, is_complete = _shapes(plan, profiles)
-    findings = _missing_parts(plan.skipped)
+    findings = _missing_parts(plan.skipped) + _misfits(plan.misfits)
     checks: list[tuple[bool, partial[Finding | None]]] = [  # ob die Regel alle Formen braucht, und die Regel
+        (False, partial(_tight_hoop, plan)),
         (False, partial(_long_stitches, plan, warning["stitch_length_max_mm"])),
         (False, partial(_wide_satin, shapes, warning["satin_unsplit_needle_width_max_mm"])),
         (False, partial(_dense_points, shapes, warning["penetrations"])),
@@ -75,7 +77,6 @@ def check(plan: Plan, profiles: Profiles) -> list[Finding]:
         (False, partial(_stacked_layers, shapes, warning["cover_layers_max"])),
         (True, partial(_visible_travel, plan, shapes, warning["visible_travel_max_mm"])),
         (False, partial(_many_stitches, plan, hint["stitch_count"])),
-        (True, partial(_color_changes, plan, shapes, hint["avoidable_color_changes"])),
     ]
     has_all_shapes = is_complete
     for needs_all_shapes, rule in checks:
@@ -113,6 +114,25 @@ def _missing_parts(skipped: Iterable[Skipped]) -> list[Finding]:
         )
         for (problem, advice), places in reasons.items()
     ]
+
+
+def _misfits(misfits: Iterable[Skipped]) -> list[Finding]:
+    """Nacharbeit, die sich nicht umsetzen ließ, je Grund ein Hinweis."""
+    reasons: dict[tuple[str, str], list[Bounds]] = {}
+    for part in misfits:
+        reasons.setdefault((part.problem, part.advice), []).extend([part.place] if part.place else [])
+    return [Finding("edit", problem, advice, tuple(places)) for (problem, advice), places in reasons.items()]
+
+
+def _tight_hoop(plan: Plan) -> Finding | None:
+    if not choose_hoop(plan)["is_tight"]:
+        return None
+    return Finding(
+        "hoop_margin_min_mm",
+        "Das Motiv reicht bis dicht an den Rand des Rahmens.",
+        "Bitte etwas kleiner sticken, sonst passt es vielleicht nicht.",
+        (),
+    )
 
 
 def _long_stitches(plan: Plan, limit: float | None) -> Finding | None:
@@ -260,40 +280,6 @@ def _many_stitches(plan: Plan, limit: int | None) -> Finding | None:
         "stitch_count",
         f"Das Motiv hat sehr viele Stiche ({_thousands(count)}), es dauert lange und wird steif.",
         "Bitte kleiner sticken oder große Flächen weglassen, zum Beispiel den Stoff als Hintergrund nutzen.",
-        (),
-    )
-
-
-def _color_changes(plan: Plan, shapes: list[_Shape], is_on: bool | None) -> Finding | None:
-    """Zieht jeden Farbblock so weit vor, wie er keine andere Form berührt, und zählt, was sich zusammenlegen lässt."""
-    if not is_on or not shapes:
-        return None
-    tree = STRtree([shape.needle for shape in shapes])
-    merged: list[tuple[str, set[str | None]]] = []
-    for block in plan.blocks:
-        names, near = {stitch.object_id for stitch in block.stitches}, set[str]()
-        if any(color == block.color for color, _ in merged):  # sonst gibt es nichts zusammenzulegen
-            for shape in shapes:
-                if shape.object.id in names:
-                    found = tree.query(shape.needle, predicate="dwithin", distance=_MARGIN_MM)
-                    near |= {shapes[index].object.id for index in found.tolist()}
-        for color, others in reversed(merged):
-            if color == block.color:
-                others |= names
-                break
-            if others & near:
-                merged.append((block.color, names))
-                break
-        else:
-            merged.append((block.color, names))
-    saved = len(plan.blocks) - len(merged)
-    if not saved:
-        return None
-    return Finding(
-        "avoidable_color_changes",
-        f"Dieselbe Farbe kommt mehrfach an die Reihe, {saved} Farbwechsel "
-        f"{'ließe' if saved == 1 else 'ließen'} sich sparen.",
-        "Bitte in der Zeichnung Formen gleicher Farbe direkt hintereinander anordnen. Das Bild bleibt gleich.",
         (),
     )
 

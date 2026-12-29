@@ -18,7 +18,8 @@ Es gibt noch kein Release auf GitHub. Bis dahin führen die Download-Links im
 
 ## Fehlt im Programm
 
-- Stichart für eine einzelne Form per Klick festlegen
+- Ecken gezeichneter Linien von Hand teilen, das geht bisher nur bei Flächen
+- Mittellinie oder Kanten einer Satinspalte von Hand verschieben
 - Dichtere Stiche bei hellem Garn auf dunklem Stoff, etwa 0,25 mm Reihenabstand
 - Hinweise auf zu kleine Schrift (Großbuchstaben unter 5 mm) und auf Innenräume, die zugehen (unter 0,5 mm)
 - Aneinanderstoßende Formen automatisch überlappen lassen, etwa 0,3 mm

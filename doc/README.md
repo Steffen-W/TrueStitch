@@ -20,6 +20,7 @@ Diese Seiten beschreiben, was das Programm heute tut. Was fehlt oder ungeprüft 
 | [09-kalibrieren.md](09-kalibrieren.md) | Testplatten sticken, ablesen, eintragen |
 | [10-erster-sticktest.md](10-erster-sticktest.md) | Checkliste für den ersten Tag an der Maschine |
 | [installation-mit-python.md](installation-mit-python.md) | Installation ohne das fertige Programm |
+| [../AGENTS.md](../AGENTS.md) | Kurzanleitung für KI-Agenten |
 | [../profile/](../profile/README.md) | Zahlenwerte als JSON, maßgeblich für den Code |
 | [../referenz/](../referenz/README.md) | Handbuch und Datenblatt (nur lokal) |
 
