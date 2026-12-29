@@ -5,7 +5,7 @@ from collections.abc import Iterable, Iterator
 from dataclasses import asdict, dataclass
 from typing import Any, Literal
 
-from truestitch.profiles import StitchType
+from truestitch.profiles import CompSource, StitchType
 
 Command = Literal["stitch", "jump", "trim", "color_change", "stop"]
 Layer = Literal["cover", "underlay", "travel", "lock"]  # travel: Verbindungsstich in einer Satinspalte
@@ -50,6 +50,9 @@ class ColorBlock:
     color: str
     stitches: tuple[Stitch, ...]
 
+    def stitch_count(self) -> int:
+        return sum(stitch.command == "stitch" for stitch in self.stitches)
+
 
 @dataclass(frozen=True, slots=True)
 class StitchObject:
@@ -59,7 +62,39 @@ class StitchObject:
     target_width_mm: float | None  # bei Füllflächen unbekannt
     underlay: tuple[str, ...]
     pull_comp_mm_per_side: float
-    pull_comp_source: Literal["fallback", "calibration", "manual"]
+    pull_comp_source: CompSource
+    deviation_mm: float  # erwartete Breite auf dem Stoff minus Nadelbreite
+    end_margin_mm: float = 0.0  # so weit hören die Stiche vor dem gezeichneten Ende einer Satinspalte auf
+
+
+class UnstitchableError(ValueError):
+    """Eine einzelne Form lässt sich nicht sticken. Den Rest des Motivs soll das nicht aufhalten."""
+
+    def __init__(self, problem: str, advice: str) -> None:
+        super().__init__(f"{problem} {advice}")
+        self.problem, self.advice = problem, advice
+
+
+class TooLargeError(ValueError):
+    """Das Motiv passt nicht in den größten Rahmen. Ohne Breite: Verkleinern hilft nicht sinnvoll."""
+
+    def __init__(self, problem: str, fitting_width_mm: int | None) -> None:
+        super().__init__(problem, fitting_width_mm)  # beides, sonst kommt der Fehler nicht aus dem Rechenprozess heraus
+        self.problem, self.fitting_width_mm = problem, fitting_width_mm
+
+    def __str__(self) -> str:
+        if self.fitting_width_mm is None:
+            return f"{self.problem} Bitte im Zeichenprogramm die Seite an die Zeichnung anpassen."
+        return f"{self.problem} Bitte die Breite der Zeichenfläche auf {self.fitting_width_mm} mm verringern."
+
+
+@dataclass(frozen=True, slots=True)
+class Skipped:
+    """Eine Form der Vorlage, die in der Stickerei fehlt."""
+
+    problem: str
+    advice: str
+    place: Bounds | None  # None: unbekannt, zum Beispiel bei Text
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,6 +102,7 @@ class Plan:
     objects: tuple[StitchObject, ...]
     blocks: tuple[ColorBlock, ...]
     page_mm: tuple[float, float]  # Größe der Zeichenfläche, Ursprung oben links
+    skipped: tuple[Skipped, ...] = ()
 
     def stitches(self) -> Iterator[Stitch]:
         """Alle Bewegungen in Stickreihenfolge, auch Sprünge."""
@@ -81,6 +117,10 @@ class Plan:
             and (object_id is None or stitch.object_id == object_id)
             and (layer is None or stitch.layer == layer)
         ]
+
+    def stitch_count(self) -> int:
+        """Alle Einstiche."""
+        return sum(block.stitch_count() for block in self.blocks)
 
     def size_mm(self) -> tuple[float, float]:
         """Größe des gestickten Motivs, ohne Sprünge."""

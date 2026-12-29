@@ -12,17 +12,24 @@
     "running_below": 1.0,
     "satin_up_to": 6.0
   },
+  "narrow_area": {
+    "as_satin": true,
+    "error_max": 0.05
+  },
   "satin": {
-    "zigzag_spacing_mm": 0.4
+    "zigzag_spacing_mm": 0.4,
+    "short_stitch_distance_mm": 0.25,
+    "short_stitch_inset_percent": [20, 40],
+    "ends_at_nearest_point": true
   },
   "fill": {
     "max_stitch_length_mm": 4.0,
-    "light_on_dark_max_spacing_mm": 0.25
+    "angle_deg": 0.0,
+    "underlay": true
   },
   "running": {
     "stitch_length_mm": 2.0
   },
-  "object_overlap_mm": 0.3,
   "min_jump_stitch_length_mm": 0.5,
   "underlay_by_target_width": [
     {

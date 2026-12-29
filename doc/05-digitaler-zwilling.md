@@ -1,87 +1,76 @@
 # Digitaler Zwilling
 
-Zweck: vor dem Sticken sehen, wo das Ergebnis voraussichtlich vom Soll abweicht,
-und damit Parameter und Eingangsdatei verbessern.
+Der Zwilling zeigt vor dem Sticken, wie das Ergebnis voraussichtlich aussieht und wo es von der Vorlage
+abweicht. Er ist eine Rechnung, kein Beweis: Mit einem echten Stickergebnis wurde er noch nicht verglichen.
 
-## Ebenen
+## Was zu sehen ist
 
-Alle Ebenen liegen in denselben mm-Koordinaten.
+Alles liegt in denselben mm-Koordinaten übereinander:
 
-| Ebene | Inhalt | Darstellung |
+| Ansicht | Zeigt | Beruht auf |
 |---|---|---|
-| 1 Soll | SVG in Endgröße | blaue Kontur |
-| 2 Stickdatei | Einstiche und Stiche, Unterlage getrennt schaltbar | dünne Linien |
-| 3 Zwilling | vorhergesagtes Ergebnis | halbtransparente Fläche |
-| 4 Ist (später) | Scan | Bild |
+| Vorlage | die SVG in Endgröße | der Datei |
+| *Stiche* | Deckstiche, auf Wunsch Unterlage und Einstiche | dem Stichplan, also genau dem, was die Nadel tut |
+| *Garn* | das voraussichtliche Ergebnis auf dem Stoff | Stichplan und Verzug, geschätzt oder gemessen |
+| *Fehlende Stellen* | rot: Teile der Vorlage, die voraussichtlich kein Faden bedeckt | wie *Garn* |
 
-Jede Ebene lässt sich ausblenden und in der Deckkraft regeln. Ansicht
-**Abweichung** (1 gegen 3): rot = Garn fehlt, orange = Garn steht über, neutral =
-innerhalb der Toleranz.
+*Stiche* zeigt, ob eine Linie schon in der Stickdatei zu schmal ist oder erst auf dem Stoff schmaler
+wird. Die Stiche *sollen* breiter sein als die Vorlage, denn der Faden zieht den Stoff zusammen.
 
-Verglichen werden 1 und 3. Ebene 2 *soll* breiter sein als das Soll.
+Worauf der Verzug beruht, steht unter dem Stoff: „Geschätzte Werte“, „Zum Teil gemessen“ oder „Mit
+Messwerten vom …“.
 
-## Drei Stufen
+## So ist er umgesetzt
 
-In der GUI gibt es nur zwei Angaben: **geschätzt** (Stufe 1) oder **gemessen**
-(Stufe 2), nach Platte B mit Fehlerangabe, etwa „gemessen, ±0,15 mm“.
+Die Ansicht *Garn* zeichnet jeden Faden 0,4 mm breit auf dem Stoff, in Stickreihenfolge und mit
+Glanz je nach Richtung ([twin.js](../truestitch/web/twin.js)). Die Einstiche wandern vorher so weit
+nach innen, wie es die Abweichung aus dem Modell unten verlangt:
 
-| Stufe | Braucht | Liefert |
-|---|---|---|
-| **0 Nadelgeometrie** | nur die Datei | exakte Einstiche, Nadelbreiten, Dichte, Sprünge |
-| **1 Vorschau** | angenommene Garnbreite | ungefähres Aussehen, **keine** Vorhersage |
-| **2 Vorhersage** | Messwerte dieses Profils | erwartete Breite mit Streuung |
+```text
+weg je Seite = (garnbreite - abweichung) / 2
+```
 
-Stufe 0 hilft sofort: Sie zeigt, ob eine Linie schon in der Stickdatei zu schmal ist
-oder erst auf dem Stoff schmaler wird. Dafür ist kein Modell nötig.
+Ohne Messwerte gilt als Abweichung die geschätzte Zugabe mit umgekehrtem Vorzeichen. Dann zeigt das Bild
+immer die Sollbreite. Aufschlussreich ist der Regler *Stoffzug*: Er rechnet mit 0 bis 200 % des
+Verzugs und zeigt, welche Linien und Lücken empfindlich sind.
 
-## Modell für Stufe 2
+*Fehlende Stellen* rechnet mit demselben Verzug. Jeder Faden zählt dort 0,5 mm breit, auch die Unterlage.
 
-Gerechnet wird **je Satinspalte**, nicht je Stich:
+## Rechenmodell
+
+Gerechnet wird **je Satinlinie**, nicht je Stich:
 
 ```text
 abweichung = b_ist - b_nadel
 b_ist      = b_nadel + abweichung(b_nadel, winkel, unterlage)
 ```
 
-- `b_nadel`: Abstand der beiden Einstichreihen, quer zur Spalte
-- `b_ist`: gemessene sichtbare Breite
-- `winkel`: Spalte zum Maschenlauf, 0–90°, siehe [04-technik.md](04-technik.md#winkel)
-- `unterlage`: die tatsächlich verwendete, eigene Tabelle je Art
+- `b_nadel`: Abstand der beiden Einstichreihen, quer zur Linie
+- `b_ist`: sichtbare Breite auf dem Stoff
+- `winkel`: Linie zum Maschenlauf, 0–90°, siehe [04-technik.md](04-technik.md#winkel)
+- `unterlage`: die tatsächlich verwendete, eigene Messwerte je Art
 - `abweichung`: Messwerte, zwischen Breiten und Winkeln linear interpoliert, **nie
   zwischen Unterlagen**
 
-Die Unterlage richtet sich nach der Sollbreite, die Tabelle nach der größeren
-Nadelbreite. Ohne getrennte Tabellen würde an den Übergängen mit der falschen
-Unterlage gerechnet.
-
-Ändert sich der Winkel entlang einer Kurve, gilt der nach Länge gewichtete
-Mittelwert der Kompensation, weil Ink/Stitch je Spalte nur einen Wert kennt. Bei mehr
-als 0,1 mm Schwankung kommt eine Warnung; dann die Spalte teilen.
-
-Aufbau der Tabelle:
-[../profile/kalibrierung/beispiel.json](../profile/kalibrierung/beispiel.json) mit
-erfundenen Zahlen zum Testen des Codes.
+Die Unterlage richtet sich nach der Sollbreite, die Abweichung nach der größeren Nadelbreite. Ohne
+getrennte Messwerte würde an den Übergängen mit der falschen Unterlage gerechnet.
 
 Die Abweichung enthält alles zusammen: Garnbreite, Zug und Einsinken. Aus der
 Breite allein lassen sich diese Anteile nicht trennen, denn 0,4 mm Garn mit
 0,3 mm Zug je Seite ergibt dasselbe wie 0,2 mm Garn mit 0,2 mm Zug. Für die
 Korrektur ist die Trennung auch nicht nötig.
 
-Der Zwilling zeichnet die Spalte so: beide Außenkanten der Nadelgeometrie werden um
-die halbe Abweichung verschoben. Bei kurzen Stichen in Kurven zählt die äußere
-Einhüllende, weil dort einzelne Einstiche absichtlich weiter innen liegen.
+### Was es nicht abdeckt
 
-**Was das Modell nicht abdeckt:**
-
-| Element | Darstellung |
+| Element | Verhalten |
 |---|---|
-| Füllstich, Laufstich | nur Vorschau (Stufe 1) |
-| Spaltenenden (Push), Ecken, Verzweigungen | nur Vorschau, markiert |
-| Breite außerhalb der Messwerte | keine Extrapolation, markiert |
-| Einfluss von Nachbarn und Reihenfolge | nicht enthalten |
-
-Einzelne Stiche werden **nicht** gekürzt. Bei Füllstichen teilen sich
-Nachbarstiche einen Einstich; Kürzen würde Lücken erzeugen, die es nicht gibt.
+| Flächen | ein Wert für alle Größen |
+| Laufstich | wird ohne Verzug gezeichnet |
+| Linienenden (Push), Ecken, Verzweigungen | Verzug quer zur Stichrichtung fehlt |
+| Breite außerhalb der Messwerte | es gilt die Abweichung am Rand |
+| gebogene Linien | eine Zugabe für die ganze Linie, nach dem mittleren Winkel |
+| Nachbarn und Reihenfolge | gegenseitiger Zug fehlt |
+| Stoff und Garn | keine Falten, kein zur Seite gedrücktes Garn; Glanz und Schatten nach Augenmaß |
 
 ## Rückrechnung
 
@@ -92,16 +81,12 @@ b_nadel + abweichung(b_nadel, winkel, unterlage) = b_soll
 kompensation je Seite = (b_nadel - b_soll) / 2
 ```
 
-Regeln:
-
-1. Dieser Wert geht als `pull_compensation_mm` an Ink/Stitch und **ersetzt** den
-   Startwert des Stoffs. Die Prozent-Kompensation bleibt 0.
-2. Die Außenlinien der Spalte bleiben auf Sollbreite. Sonst würde doppelt
-   korrigiert.
-3. Danach wird auf Lücken und Innenräume geprüft, siehe
-   [03-parameter.md](03-parameter.md).
-4. Die Tabelle muss eindeutig umkehrbar sein: Mehr Nadelbreite muss mehr Ist-Breite
-   ergeben. Falls nicht, sind Messwerte zu prüfen.
+1. Dieser Wert geht als `pull_compensation_mm` an Ink/Stitch und **ersetzt** den Startwert des Stoffs.
+   Nur eine Eingabe unter *Feineinstellungen* (*Alles breiter oder schmaler*) kommt noch hinzu.
+2. Die gezeichnete Linie bleibt auf Sollbreite. Sonst würde doppelt korrigiert.
+3. Danach wird geprüft, ob Lücken zugehen, siehe [03-parameter.md](03-parameter.md#prüfregeln).
+4. Mehr Nadelbreite muss mehr Ist-Breite ergeben. Ablesungen, die dem widersprechen, nimmt TrueStitch
+   nicht an.
 
 Beispiel mit **erfundenen** Zahlen: Soll 1,5 mm, Abweichung −0,2 mm. Dann ist die
 Nadelbreite 1,7 mm und die Kompensation 0,1 mm je Seite.
@@ -110,99 +95,34 @@ Nadelbreite 1,7 mm und die Kompensation 0,1 mm je Seite.
 Soll heraus. Das prüft nur die Programmierung. Ob die Vorhersage stimmt, zeigt nur
 ein neuer Stickversuch.
 
-## Kalibrierung
+## Messwerte
 
-So klein wie möglich: nur das, was Logos und Schrift wirklich brauchen.
-
-### Platte A: messen (16 Balken)
+Sie stammen aus drei Testplatten, abgelesen mit bloßem Auge: [09-kalibrieren.md](09-kalibrieren.md).
+Platte 2 liefert je Unterlage und Richtung die Abweichung an zwei Nadelbreiten:
 
 | Unterlage | Nadelbreiten in mm |
 |---|---|
-| Mittellinie | 1,0 / 1,5 / 2,0 / 2,5 |
-| Kontur | 2,0 / 3,0 / 4,0 / 5,0 |
+| Mittellinie | 1,0 / 1,9 |
+| Kontur | 2,1 / 3,9 |
+| Kontur + Zickzack | 4,1 / 6,0 |
 
-- jeder Balken einmal waagerecht und einmal senkrecht, 20 mm lang, 8 mm Abstand
-- Kompensation 0, Dichte nach Profil, gemischte Reihenfolge
-- **zweimal** sticken, neu eingespannt
+Fehlt davon für eine Unterlage etwas, gilt für sie weiter der geschätzte Wert. Zwei Einspannungen werden
+gemittelt. Liegen sie an einem Keil mehr als zwei Striche auseinander, sagt es die Oberfläche.
 
-Das Tool erzeugt die Platte mit Nummern neben den Balken und dazu ein passendes
-Eingabeformular. Als Nadelbreite nimmt es den Wert aus der exportierten PES.
+### Kontrolle
 
-Die Breiten überlappen sich bei 2,0–2,5 mm, weil kompensierte Spalten breiter werden
-und trotzdem ihre Unterlage behalten.
+Platte 3 wird **mit** berechneter Kompensation und anderen Breiten gestickt (1,4 / 3,0 / 5,0 mm). Erst
+sie zeigt, wie gut die Vorhersage stimmt. Bestanden ist sie, wenn alle sechs Keile höchstens **0,2 mm**
+danebenliegen und Platte 2 vollständig ist. Es zählt der größte Fehler, nicht der Mittelwert. Ist er zu groß,
+sagt die Oberfläche auch, ob die Linien im Mittel zu breit oder zu schmal werden.
 
-### Platte B: prüfen
+### Wann Messwerte gelten
 
-Neu eingespannt, **mit** berechneter Kompensation: Balken mit 1,25 / 1,75 / 3,5 mm
-Soll, waagerecht und senkrecht, je zweimal (12 Balken), daneben das
-[Testmotiv](../beispiele/truestitch.svg).
+Die Datei enthält unter `conditions` eine Kopie aller Bedingungen aus den Profilen: Stoff, Vlies, Garn,
+Nadel, Spannung, Tempo, Stichwerte, Unterlage, Programmversionen und Fassung der Platten. Weicht etwas davon
+vom aktuellen Profil ab, gelten wieder die Startwerte, und die Oberfläche sagt es. Eine Kopie statt einer
+Versionsnummer, weil man eine Nummer leicht zu erhöhen vergisst. Was wirklich im Rahmen liegt, weiß
+TrueStitch nicht.
 
-- Die Balken liefern die Kennzahl unten. Sie fließen nicht in die Tabelle ein.
-- Das Testmotiv zeigt Verbindungen, Bögen und Innenräume. Das wird mit dem Auge beurteilt, weil das
-  Modell diese Stellen nicht berechnet.
-
-### Was nicht gemessen ist
-
-| Fall | Verhalten |
-|---|---|
-| schräge und gebogene Spalten | Wert zwischen 0° und 90° interpoliert, als „geschätzt“ markiert |
-| Sollbreite ab 4 mm (mit Zickzack) | Startwert des Stoffs, „geschätzt“ |
-
-Reicht das nicht, kommen Balken mit 45° oder Zickzack auf eine Zusatzplatte. Vorher
-nicht.
-
-### Messvorschrift
-
-- 24 Stunden nach dem Ausspannen, ungebügelt, immer gleich. [Startwert]
-- Nur die mittleren 10 mm eines Balkens, Enden getrennt notieren.
-- **Messschieber:** drei Stellen, geschlossene Garnfläche ohne abstehende Fasern.
-- **Scan:** Kante dort, wo die Helligkeit in der Mitte zwischen Stoff und Garn liegt.
-  Breite = Garnfläche des Abschnitts geteilt durch 10 mm.
-- Vorab dasselbe Stück fünfmal neu auflegen und messen. Die Streuung der Messung
-  sollte deutlich unter 0,1 mm liegen, sonst zuerst das Messen verbessern.
-
-### Auswerten
-
-Rohwerte bleiben je Balken und Einspannung erhalten, Beispiel:
-[../beispiele/messung.json](../beispiele/messung.json). Erst je Balken mitteln, dann je
-Einspannung, dann gesamt. Drei Messstellen an einem Balken sind **keine** drei
-unabhängigen Versuche. Zwei Einspannungen zeigen nur grob, wie stark es streut.
-
-### Wann eine Kalibrierung gilt
-
-Die Datei enthält unter `conditions` eine Kopie aller Bedingungen: Stoff, Vlies, Garn,
-Nadel, Spannung, Tempo, Satinabstand, Unterlage und Programmversionen. Der Code
-vergleicht sie selbst mit den aktuellen Profilen. Bei einer Abweichung steht im
-Zwilling wieder „geschätzt“, und der Unterschied wird genannt. Unbekannte Felder
-(`null`) stören nicht, werden aber angezeigt.
-
-### Scan
-
-600 dpi sind 42 µm je Pixel. Das ist die Auflösung, nicht die Messgenauigkeit.
-Entscheidend ist, wie eindeutig sich die Garnkante erkennen lässt.
-
-- Maßstab des Scanners mit einem Lineal in beiden Richtungen prüfen.
-- Das Bild nur **verschieben und drehen**, nicht an gestickten Marken strecken. Die
-  Marken verziehen sich mit dem Stoff; Strecken würde den Fehler wegrechnen.
-- Gesamte Größenänderung als eigene Zahl ausgeben.
-
-## Woran wir Erfolg messen
-
-| Kennzahl | Ziel (Balken von Platte B) |
-|---|---|
-| mittlerer Fehler `b_ist - b_soll` | nahe 0, zeigt Über- oder Unterkorrektur |
-| größter Fehler `max(abs(b_ist - b_soll))` der 12 Balken | höchstens 0,2 mm |
-| Unterschied zwischen den Einspannungen von Platte A | wird berichtet |
-
-Große Unterschiede zwischen Einspannungen begrenzen, wie genau eine Vorhersage sein
-kann. Ob ±0,2 mm zuverlässig erreichbar ist, zeigen erst mehrere unabhängige
-Stickversuche.
-
-Flächenüberdeckung (IoU) taugt hier nicht als Hauptmaß: Eine 1,5 mm breite Linie,
-um 0,3 mm versetzt, erreicht nur 67 %.
-
-## Später, nur bei Bedarf
-
-Push an den Enden, andere Unterlagen und Dichten, Einfluss von Nachbarn und
-Reihenfolge. Eine Erweiterung kommt nur, wenn Messungen zeigen, dass der Restfehler
-dort liegt.
+Ändert sich nur der Satinabstand durch Platte 1, müssen nur Platte 2 und 3 neu gestickt werden.
+Aufbau der Datei: [beispiel.json](../profile/kalibrierung/beispiel.json) mit erfundenen Zahlen.

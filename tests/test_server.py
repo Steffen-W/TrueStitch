@@ -34,6 +34,16 @@ def test_plan_uses_width() -> None:
     assert len(plan["blocks"]) == 2
 
 
+def test_findings_reach_the_page() -> None:
+    svg = '<svg xmlns="http://www.w3.org/2000/svg" width="60mm" height="60mm" viewBox="0 0 60 60">'
+    for x in (20, 22.3):
+        svg += f'<path d="M{x} 10V40" stroke="#d02020" stroke-width="1.6"/>'
+    (finding,) = client.post("/api/plan", params=SHIRT, content=f"{svg}</svg>".encode()).json()["findings"]
+    assert finding["rule"] == "needle_gap_min_mm"
+    assert set(finding["places"][0]) == {"left", "top", "right", "bottom"}
+    assert client.post("/api/plan", params=SHIRT, content=SVG).json()["findings"] == []
+
+
 def test_progress_belongs_to_one_job() -> None:
     client.post("/api/plan", params=SHIRT, content=SVG)
     assert client.get("/api/progress", params={"job": "1"}).json()[0] == "pes"
@@ -52,6 +62,14 @@ def test_errors_are_explained() -> None:
             answer = client.post(path, params=params, content=content)
             assert answer.status_code == 422
             assert isinstance(answer.json()["detail"], str)
+
+
+def test_too_large_motif_comes_with_a_width_that_fits() -> None:
+    answer = client.post("/api/plan", params=SHIRT | {"width_mm": "600"}, content=SVG)
+    assert answer.status_code == 422
+    width = answer.json()["fitting_width_mm"]
+    assert f"auf {width} mm" in answer.json()["detail"]
+    assert client.post("/api/plan", params=SHIRT | {"width_mm": width}, content=SVG).status_code == 200
 
 
 def test_huge_upload_is_refused() -> None:

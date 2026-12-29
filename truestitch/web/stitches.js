@@ -7,23 +7,20 @@ export const kindOf = ([, , command, layer]) =>
 
 export const needlePoints = (blocks) => blocks.flatMap((block) => block.stitches.filter(isNeedle));
 
-/** Fasst die Strecken einer Farbe zu einem Pfad je Art zusammen. Die Art bestimmt das Ziel der Strecke. */
-export function paths(blocks) {
+/** Fasst die Strecken einer Art zu einem Pfad je Farbe zusammen. Die Art bestimmt das Ziel der Strecke. */
+export function paths(blocks, kind) {
   const result = [];
   let last = null;
   for (const { color, stitches } of blocks) {
-    const parts = new Map();
-    let lastKind = null;
+    const d = [];
+    let isOpen = false;
     for (const stitch of stitches) {
-      const kind = kindOf(stitch);
-      const point = `${stitch[0]} ${stitch[1]}`;
-      if (!parts.has(kind)) parts.set(kind, []);
-      const start = last === null ? "M" : kind === lastKind ? "L" : `M${last}L`;
-      parts.get(kind).push(start + point);
-      last = point;
-      lastKind = kind;
+      const isWanted = kindOf(stitch) === kind;
+      if (isWanted) d.push(`${last === null ? "M" : isOpen ? "L" : `M${last[0]} ${last[1]}L`}${stitch[0]} ${stitch[1]}`);
+      last = stitch;
+      isOpen = isWanted;
     }
-    for (const [kind, d] of parts) result.push({ color, kind, d: d.join("") });
+    if (d.length) result.push({ color, d: d.join("") });
   }
   return result;
 }
@@ -54,4 +51,19 @@ export function nearest(blocks, kinds, [x, y], limit) {
     }
   }
   return best;
+}
+
+/** Matrix, die zwei Punkte auf zwei andere legt: schieben, drehen, vergrößern, aber nicht verzerren. */
+export function alignment([a, b], [toA, toB]) {
+  const [x, y, toX, toY] = [b[0] - a[0], b[1] - a[1], toB[0] - toA[0], toB[1] - toA[1]];
+  const length = x * x + y * y;
+  const [cos, sin] = [(x * toX + y * toY) / length, (x * toY - y * toX) / length];
+  return [cos, sin, -sin, cos, toA[0] - cos * a[0] + sin * a[1], toA[1] - sin * a[0] - cos * a[1]];
+}
+
+/** Name ohne Endung, nur mit Zeichen, die die Stickmaschine anzeigen kann. */
+export function fileName(name) {
+  const spelled = { ä: "ae", ö: "oe", ü: "ue", ß: "ss", Ä: "Ae", Ö: "Oe", Ü: "Ue" };
+  const plain = name.replace(/\.svg$/i, "").replace(/[äöüßÄÖÜ]/g, (letter) => spelled[letter]);
+  return plain.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9_-]+/g, "_").replace(/^_+|_+$/g, "") || "motiv";
 }

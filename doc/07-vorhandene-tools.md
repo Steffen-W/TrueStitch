@@ -1,10 +1,13 @@
 # Vorhandene Tools
 
-Grundsatz: vorhandene Bausteine verwenden, nur die Lücke selbst entwickeln.
-Grundlage sind READMEs und Quellcode vom 28.12.2026. **Ausprobiert wurde noch keines
-der Programme.**
+Grundsatz: vorhandene Bausteine verwenden, nur die Lücke selbst entwickeln. TrueStitch benutzt
+**Ink/Stitch** für die Stiche. Selbst entwickelt sind das Aufbereiten der SVG, die Zerlegung schmaler Flächen,
+Zwilling, Kalibrierung, Prüfregeln und Oberfläche.
 
 ## Vergleich
+
+Grundlage sind READMEs und Quellcode vom 28.12.2026. **Außer Ink/Stitch wurde keines der Programme
+ausprobiert.**
 
 | Projekt | Lizenz | Stärke | Schwäche für uns |
 |---|---|---|---|
@@ -17,16 +20,7 @@ der Programme.**
 
 Alle außer Ink/Stitch gibt es erst seit Oktober 2026.
 
-## Entscheidung
-
-- **Ink/Stitch** ist die Stich-Engine.
-- **Embroidery Magic** ist Fundgrube und Vergleich, **nicht** die Basis. Einzelne
-  Teile dürfen wir wegen der MIT-Lizenz übernehmen: Aufruf von Ink/Stitch,
-  Docker-Aufbau, Stoffprofile, Rücklesen der PES.
-- **LumaStitch** dient als zweiter Vergleich.
-- Selbst entwickelt werden Objektmodell, Zwilling, Kalibrierung und Oberfläche.
-
-### Warum Embroidery Magic nicht die Basis ist [Quellcode]
+## Warum Embroidery Magic nicht die Basis ist [Quellcode]
 
 SVGs werden dort in Pixel umgewandelt (20 je mm) und neu nachgezeichnet. Die
 Auflösung von 0,05 mm wäre noch gut genug, die Schritte danach sind das Problem:
@@ -40,36 +34,24 @@ Auflösung von 0,05 mm wäre noch gut genug, die Schritte danach sind das Proble
 Für bunte Logos ist das sinnvoll. Für Formen mit festen Maßen ginge aber
 der Bezug zum Soll verloren, den der Zwilling braucht.
 
-## Nützliche Funktionen in Ink/Stitch
+## Was wir daraus nutzen
 
-| Funktion | Nutzen |
+Aus Embroidery Magic stammen Startwerte für Reihenabstand und Zugabe je Stoff und die Grenze von
+25.000 Stichen, siehe [03-parameter.md](03-parameter.md). Für Satin auf Jersey verwendet es 0,48 mm Abstand
+und nur bei hellem Garn auf dunklem Stoff 0,40 mm [Quellcode]. Unser Startwert von 0,40 mm ist für dunkles
+Garn also eher dicht.
+
+Übliche Faustregeln und wie TrueStitch damit umgeht:
+
+| Faustregel | In TrueStitch |
 |---|---|
-| Generate Test Swatches | schnelle Testfelder für einen Parameter |
-| Density Map | zu dichte Stellen anzeigen |
-| Troubleshoot Objects | fehlerhafte Formen finden |
-| Lettering | fertige Schriften, besser als kleine Schrift selbst zu zerlegen |
-
-## Übernommene Faustregeln
-
-Alles **Startwerte** für die Automatik, keine festen Regeln.
-
-| Regel | Einschränkung |
-|---|---|
-| unter 1 mm Laufstich, 1–7 mm Satin, darüber Füllstich | Form und Stoff können anders entscheiden |
-| feine Linien als dreifacher Laufstich | mehr Einstiche an derselben Stelle |
-| Stichrichtung quer zum Strich | an Ecken und Verzweigungen gesondert festlegen |
-| pro Buchstabenstrich eine Spalte | – |
-| Flächen unter schmale Konturen laufen lassen | Lagen zählen, Brother warnt ab drei |
-| Nachbarfarben 0,3 mm überlappen | nur, wo sie sich berühren |
-| gleicher Füllwinkel für gleichmäßigen Glanz | Garn und Licht wirken mit |
-| helles Garn auf dunkel: Unterlage und dichter | nicht bei feinen Laufstichen |
-| Striche unter 1,2 mm auf Maschenware verbreitern | nur als Vorschlag, nie automatisch |
-
-Embroidery Magic verwendet für Satin auf Jersey 0,48 mm Abstand und nur bei hellem
-Garn auf dunklem Stoff 0,40 mm [Quellcode]. Unser Startwert 0,40 mm passt also für
-helle Motive auf dunklem Stoff.
-
-Nicht übernommen: „jede Farbe nur ein Block“. Lagen gehen vor.
+| unter 1 mm Laufstich, 1–7 mm Satin, darüber Füllstich | Satin bis 6 mm, damit die Nadelbreite unter 7 mm bleibt |
+| Stichrichtung quer zum Strich | ja, bei jedem Satin |
+| pro Buchstabenstrich eine Spalte | ja, was geradeaus oder in einem Bogen weitergeht, bleibt zusammen |
+| gleicher Füllwinkel für gleichmäßigen Glanz | ja, einstellbar |
+| feine Linien als dreifacher Laufstich | nein, einfacher Laufstich |
+| Striche unter 1,2 mm auf Maschenware verbreitern | nein, die Vorlage bleibt, wie sie ist |
+| jede Farbe nur ein Block | nein, die Lagen gehen vor; ein Hinweis nennt vermeidbare Farbwechsel |
 
 Geprüfter Stand Embroidery Magic: Commit `360489d`, Dateien `vectorize.py`,
 `export.py`, `fabrics.py`, `svg_out.py`.

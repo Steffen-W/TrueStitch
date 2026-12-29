@@ -1,10 +1,10 @@
 {
-  "schema_version": 2,
-  "id": "beispiel",
+  "schema_version": 3,
   "example": true,
-  "note": "ERFUNDENE Zahlen, nur zum Testen des Codes. Nicht zum Sticken verwenden.",
-  "date": null,
+  "note": "ERFUNDENE Zahlen, sie zeigen nur den Aufbau. Eigene Messwerte speichert die Oberfläche im Benutzerordner.",
+  "date": "2026-12-28",
   "conditions": {
+    "plate_version": 1,
     "machine": "brother_nv880e",
     "material": {
       "id": "tshirt_jersey",
@@ -27,8 +27,9 @@
         "size": "75/11",
         "type": null
       },
-      "upper_tension": null,
-      "speed_spm": 500
+      "speed_spm": 500,
+      "fill_spacing_mm": 0.3,
+      "upper_tension": null
     },
     "engine": {
       "name": "inkstitch",
@@ -37,130 +38,86 @@
       "pystitch_version": "1.0.0"
     },
     "satin": {
-      "zigzag_spacing_mm": 0.4
+      "zigzag_spacing_mm": 0.4,
+      "short_stitch_distance_mm": 0.25,
+      "short_stitch_inset_percent": [20, 40],
+      "ends_at_nearest_point": true
+    },
+    "fill": {
+      "max_stitch_length_mm": 4.0,
+      "angle_deg": 0.0,
+      "underlay": true
     },
     "underlay": {
       "contour_inset_mm": 0.4,
       "zigzag_spacing_mm": 3.0,
       "zigzag_max_stitch_length_mm": 4.0
-    }
+    },
+    "underlay_by_target_width": [
+      {
+        "below_mm": 2.0,
+        "layers": [
+          "center_walk"
+        ]
+      },
+      {
+        "below_mm": 4.0,
+        "layers": [
+          "contour"
+        ]
+      },
+      {
+        "below_mm": null,
+        "layers": [
+          "contour",
+          "zigzag"
+        ]
+      }
+    ]
   },
-  "satin_width": [
-    {
-      "underlay": [
-        "center_walk"
+  "readings": {
+    "fill_wedge": 5.5,
+    "satin_field": 3,
+    "line_field": 3,
+    "fill_field": 3,
+    "wedges": [
+      [
+        8.0,
+        6.5,
+        8.0,
+        5.5,
+        6.5,
+        5.0,
+        8.0,
+        6.0,
+        7.5,
+        5.0,
+        6.0,
+        4.5
       ],
-      "column_to_grain_deg": 0,
-      "points": [
-        {
-          "needle_width_mm": 1.0,
-          "deviation_mm": -0.13,
-          "hoopings": 2
-        },
-        {
-          "needle_width_mm": 1.5,
-          "deviation_mm": -0.155,
-          "hoopings": 2
-        },
-        {
-          "needle_width_mm": 2.0,
-          "deviation_mm": -0.18,
-          "hoopings": 2
-        },
-        {
-          "needle_width_mm": 2.5,
-          "deviation_mm": -0.205,
-          "hoopings": 2
-        }
+      [
+        8.0,
+        7.0,
+        7.5,
+        6.0,
+        6.5,
+        5.5,
+        7.5,
+        6.0,
+        7.0,
+        5.0,
+        6.0,
+        4.0
       ]
-    },
-    {
-      "underlay": [
-        "center_walk"
-      ],
-      "column_to_grain_deg": 90,
-      "points": [
-        {
-          "needle_width_mm": 1.0,
-          "deviation_mm": -0.18,
-          "hoopings": 2
-        },
-        {
-          "needle_width_mm": 1.5,
-          "deviation_mm": -0.205,
-          "hoopings": 2
-        },
-        {
-          "needle_width_mm": 2.0,
-          "deviation_mm": -0.23,
-          "hoopings": 2
-        },
-        {
-          "needle_width_mm": 2.5,
-          "deviation_mm": -0.255,
-          "hoopings": 2
-        }
-      ]
-    },
-    {
-      "underlay": [
-        "contour"
-      ],
-      "column_to_grain_deg": 0,
-      "points": [
-        {
-          "needle_width_mm": 2.0,
-          "deviation_mm": -0.16,
-          "hoopings": 2
-        },
-        {
-          "needle_width_mm": 3.0,
-          "deviation_mm": -0.21,
-          "hoopings": 2
-        },
-        {
-          "needle_width_mm": 4.0,
-          "deviation_mm": -0.26,
-          "hoopings": 2
-        },
-        {
-          "needle_width_mm": 5.0,
-          "deviation_mm": -0.31,
-          "hoopings": 2
-        }
-      ]
-    },
-    {
-      "underlay": [
-        "contour"
-      ],
-      "column_to_grain_deg": 90,
-      "points": [
-        {
-          "needle_width_mm": 2.0,
-          "deviation_mm": -0.21,
-          "hoopings": 2
-        },
-        {
-          "needle_width_mm": 3.0,
-          "deviation_mm": -0.26,
-          "hoopings": 2
-        },
-        {
-          "needle_width_mm": 4.0,
-          "deviation_mm": -0.31,
-          "hoopings": 2
-        },
-        {
-          "needle_width_mm": 5.0,
-          "deviation_mm": -0.36,
-          "hoopings": 2
-        }
-      ]
-    }
-  ],
-  "check": {
-    "max_abs_error_mm": null,
-    "date": null
+    ],
+    "control": [
+      10.0,
+      9.5,
+      10.5,
+      10.0,
+      9.0,
+      10.0
+    ],
+    "note": "weißes T-Shirt, Schneidvlies"
   }
 }

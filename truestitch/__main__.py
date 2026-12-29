@@ -7,11 +7,13 @@ import multiprocessing
 import os
 import sys
 import tempfile
+from dataclasses import asdict
 from pathlib import Path
 
-from truestitch import inkstitch, server
+from truestitch import calibration, inkstitch, rules, server
 from truestitch.digitize import digitize
-from truestitch.profiles import DEFAULT_MATERIAL, DIGITIZING, Profiles, materials
+from truestitch.profiles import DEFAULT_MATERIAL, DIGITIZING, materials
+from truestitch.settings import Settings
 
 
 def main() -> int:
@@ -41,11 +43,18 @@ def main() -> int:
 
 def convert(svg: Path, material: str, width_mm: float | None, folder: Path) -> int:
     pes = folder / f"{svg.stem}.pes"
-    result = digitize(svg, Profiles.load(material), width_mm)
+    profiles, state = calibration.load_with_state(material)
+    if state["status"] in ("outdated", "damaged"):
+        print("Die gespeicherten Messwerte gelten nicht mehr oder sind beschädigt. Es gelten geschätzte Werte.")
+    result = digitize(svg, profiles, width_mm)
+    findings = rules.check(result.plan, profiles)
     record = {
         "source": {"file": svg.name, "sha256": hashlib.sha256(svg.read_bytes()).hexdigest()},
         "engine": {"name": "inkstitch", "version": inkstitch.VERSION},
         "profiles": {"material": material, "digitizing": DIGITIZING},
+        "settings": Settings.of(profiles).model_dump(),
+        "calibration": {name: state[name] for name in ("status", "date", "revision")},
+        "findings": [asdict(finding) for finding in findings],
         **result.plan.to_json(),
     }
     folder.mkdir(parents=True, exist_ok=True)
@@ -56,7 +65,9 @@ def convert(svg: Path, material: str, width_mm: float | None, folder: Path) -> i
         draft.replace(pes.with_suffix(".json"))  # erst jetzt, damit beide Dateien zusammenpassen
 
     width, height = result.plan.size_mm()
-    print(f"{pes}: {width:.1f} × {height:.1f} mm, {len(result.plan.needle_points())} Einstiche, PES geprüft")
+    print(f"{pes}: {width:.1f} × {height:.1f} mm, {result.plan.stitch_count()} Einstiche, PES geprüft")
+    for finding in findings:
+        print(f"Hinweis: {finding.text} {finding.advice}")
     return 0
 
 

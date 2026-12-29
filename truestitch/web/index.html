@@ -11,16 +11,40 @@
 <body>
   <aside>
     <h1>TrueStitch</h1>
+    <div class="tabs">
+      <button id="show-motif" aria-pressed="true">Motiv</button>
+      <button id="show-calibration" aria-pressed="false" disabled>Stoff kalibrieren</button>
+    </div>
 
-    <label class="file">Vorlage (SVG)
-      <input type="file" id="svg-file" accept=".svg">
-      <span id="svg-name">Datei wählen oder hineinziehen</span>
-    </label>
-    <label>Breite der Zeichenfläche
-      <span class="unit"><input type="number" id="width" min="1" step="any"> mm</span>
-      <span class="hint">Leer lassen für die Größe aus der SVG. Die Größe des Motivs steht unten.</span>
-    </label>
-    <label>Stoff <select id="material"></select></label>
+    <section class="motif">
+      <label class="file">Vorlage (SVG)
+        <input type="file" id="svg-file" accept=".svg">
+        <span id="svg-name">Datei wählen oder hineinziehen</span>
+      </label>
+      <label>Breite der Zeichenfläche
+        <span class="unit"><input type="number" id="width" min="1" step="any"> mm</span>
+        <span class="hint">Leer lassen für die Größe aus der SVG. Die Größe des Motivs steht unten.</span>
+      </label>
+      <label>Stoff <select id="material"></select>
+        <span class="hint" id="quality"></span>
+      </label>
+    </section>
+
+    <section class="calibration">
+      <p>Stoff: <strong id="calibrated-material"></strong></p>
+      <div class="tabs" id="plates">
+        <button data-plate="1">1 Grenzen</button>
+        <button data-plate="2">2 Breite</button>
+        <button data-plate="3">3 Kontrolle</button>
+      </div>
+      <p class="hint" data-only-plate="1">Zeigt wie eine Musterkarte, was auf deinem Stoff geht. Nimm Stoff, Vlies, Garn und
+        Nadel wie später beim Motiv, mit kräftigem Farbkontrast. Glatt einspannen, nicht dehnen, Maschen von oben nach unten. Rahmen 100 × 100 mm.</p>
+      <p class="hint" data-only-plate="2">Zeigt, wie breit Linien auf deinem Stoff wirklich werden. Du kannst sie zweimal sticken,
+        jedes Mal neu eingespannt. TrueStitch nimmt den Mittelwert.</p>
+      <p class="hint" data-only-plate="3">Hier sind deine Messwerte schon eingerechnet. Der Spalt sollte überall beim
+        längsten Strich, der 10, aufgehen. Ein Strich daneben sind 0,1 mm Fehler.</p>
+      <p id="too-early" class="error"></p>
+    </section>
 
     <ol id="steps">
       <li data-step="check">Vorlage prüfen</li>
@@ -28,10 +52,86 @@
       <li data-step="pes">Stickdatei schreiben und kontrollieren</li>
     </ol>
     <p id="message" role="status"></p>
+    <ul id="findings" class="motif"></ul>
     <button id="cancel">Abbrechen</button>
     <button id="download" disabled>PES herunterladen</button>
+    <button id="print" disabled>Stickzettel drucken</button>
 
-    <details>
+    <section class="calibration">
+      <h2>Nach dem Sticken eintragen</h2>
+      <p class="hint">Zuerst aus dem Rahmen nehmen, flach hinlegen und nicht ziehen. Dann ablesen.</p>
+      <div data-only-plate="1">
+        <label>1 Keil: Strich, bei dem der Spalt aufgeht <input type="text" inputmode="decimal" data-reading="fill_wedge"></label>
+        <label>2 Satin: letztes Feld, durch das kein Stoff scheint <select data-reading="satin_field"></select></label>
+        <label>3 Linien: erste saubere, geschlossene Linie <select data-reading="line_field"></select></label>
+        <label>4 Flächen: letztes Feld, durch das kein Stoff scheint <select data-reading="fill_field"></select></label>
+        <label>Womit gestickt? <input type="text" id="note" maxlength="200" placeholder="z. B. weißes T-Shirt, Schneidvlies, Garn blau"></label>
+        <p class="hint">Felder von links nach rechts zählen. Die Zahlen „25“ unten zeigen, wie klein Schrift noch lesbar ist.</p>
+      </div>
+      <div class="how-to-read">
+        <svg viewBox="0 0 250 78" role="img" aria-label="Beispiel: Der Spalt geht bei Strich 7 auf">
+          <path class="bar" d="M5 12H245"/><path class="bar" d="M5 17.6L245 32.6"/>
+          <path d="M20 46L230 59.1M20 46v8M35 47v8M50 47.9v8M65 48.8v8M80 49.8v8M95 50.7v14M110 51.6v8M125 52.6v8M140 53.5v8M155 54.4v8M170 55.4v20M185 56.3v8M200 57.3v8M215 58.2v8M230 59.1v8"/>
+          <path class="mark" d="M125 0v78"/><text x="129" y="76">7</text>
+        </svg>
+        <p class="hint">Vom geschlossenen Ende an zählen: Der erste Strich ist 0, der lange 5, der längste 10. Es zählt der Strich, bei
+          dem erstmals Stoff zwischen den Balken zu sehen ist. Halbe sind erlaubt. Ist der Spalt schon ganz am Anfang offen,
+          0 eintragen. Bleibt er bis zum Ende zu, 14.</p>
+      </div>
+      <table data-only-plate="2">
+        <thead><tr><th>Keil</th><th>1. Mal</th><th>2. Mal</th></tr></thead>
+        <tbody id="wedges"></tbody>
+      </table>
+      <table data-only-plate="3">
+        <thead><tr><th>Keil</th><th>Strich</th><th>Fehler</th></tr></thead>
+        <tbody id="controls"></tbody>
+      </table>
+      <p id="calibration-message" role="status"></p>
+      <button id="save-readings">Speichern</button>
+    </section>
+
+    <details class="motif" id="settings">
+      <summary>Feineinstellungen <span id="settings-changed" hidden>(geändert)</span></summary>
+      <p class="hint">Leere Felder folgen dem Stoff. Kleinerer Abstand heißt dichter: deckt besser, wird aber steifer und kann den
+        Stoff wellen. Messwerte vom Kalibrieren passen genau nur zu den Werten des Stoffs.</p>
+      <label>Satin, Abstand der Stiche <span class="unit"><input type="number" data-setting="satin_spacing_mm" min="0.2" max="1" step="0.01"> mm</span></label>
+      <label>Flächen, Abstand der Reihen <span class="unit"><input type="number" data-setting="fill_spacing_mm" min="0.15" max="1.5" step="0.01"> mm</span></label>
+      <label>Flächen, Stichlänge <span class="unit"><input type="number" data-setting="fill_stitch_mm" min="1" max="7" step="0.1"> mm</span></label>
+      <label>Flächen, Richtung der Reihen (0 = waagerecht) <span class="unit"><input type="number" data-setting="fill_angle_deg" min="-90" max="90" step="1"> °</span></label>
+      <label>Alles breiter (+) oder schmaler (−), je Seite <span class="unit"><input type="number" data-setting="extra_comp_mm" min="-0.3" max="0.5" step="0.01"> mm</span></label>
+      <label>Dünne Linien, Stichlänge <span class="unit"><input type="number" data-setting="running_stitch_mm" min="1" max="5" step="0.1"> mm</span></label>
+      <label>Satin ab dieser Strichbreite <span class="unit"><input type="number" data-setting="satin_from_mm" min="0.5" max="3" step="0.1"> mm</span></label>
+      <label>Satin bis zu dieser Strichbreite <span class="unit"><input type="number" data-setting="satin_up_to_mm" min="3" max="9" step="0.1"> mm</span></label>
+      <label class="check"><input type="checkbox" data-setting="narrow_as_satin" checked> Schmale Flächen wie Buchstaben als Satin sticken (empfohlen)</label>
+      <label class="check"><input type="checkbox" data-setting="underlay" checked> Unterlage sticken (empfohlen)</label>
+      <button id="reset-settings">Zurück zu den Werten des Stoffs</button>
+    </details>
+
+    <details class="motif">
+      <summary>Breiten je Form</summary>
+      <table>
+        <thead><tr><th>Form</th><th>Soll</th><th>Nadel</th><th>Zugabe</th></tr></thead>
+        <tbody id="objects"></tbody>
+      </table>
+      <p class="hint">Der Faden zieht den Stoff zusammen. Deshalb wird meist breiter gestickt als gezeichnet. Ein ≈ heißt: Die
+        Zugabe ist geschätzt, nicht gemessen.</p>
+    </details>
+
+    <details id="photo-tools">
+      <summary>Mit Foto vergleichen</summary>
+      <label class="file">Foto oder Scan der fertigen Stickerei
+        <input type="file" id="photo-file" accept="image/jpeg,image/png,image/webp">
+        <span id="photo-name">JPG oder PNG, gerade von oben</span>
+      </label>
+      <div class="pair" id="photo-actions" hidden>
+        <button id="align">Ausrichten</button>
+        <button id="remove-photo">Entfernen</button>
+      </div>
+      <p class="hint">Das Foto bleibt auf deinem Rechner. Seine Größe wird an die Stickerei angepasst. Ob alles zusammen kleiner
+        geworden ist, siehst du deshalb nur mit dem Lineal am Stoff.</p>
+    </details>
+
+    <details class="motif">
       <summary>Andere Stickdatei vergleichen</summary>
       <label class="file">Stickdatei
         <input type="file" id="foreign-file" accept=".pes,.dst,.exp,.jef,.vp3">
@@ -41,20 +141,13 @@
         <label>nach rechts <span class="unit"><input type="number" id="shift-x" value="0" step="0.5"> mm</span></label>
         <label>nach unten <span class="unit"><input type="number" id="shift-y" value="0" step="0.5"> mm</span></label>
       </div>
+      <button id="remove-foreign" hidden>Entfernen</button>
       <p class="hint">Stickdateien kennen ihre Lage in der Vorlage nicht. Sie werden mittig ausgerichtet.</p>
-    </details>
-
-    <details>
-      <summary>Breiten je Form</summary>
-      <table>
-        <thead><tr><th>Form</th><th>Soll</th><th>Nadel</th></tr></thead>
-        <tbody id="objects"></tbody>
-      </table>
-      <p class="hint">Die Nadelbreite ist größer, weil der Faden den Stoff zusammenzieht. Die Zugabe ist geschätzt.</p>
     </details>
   </aside>
 
   <main>
+    <canvas id="twin"></canvas>
     <svg id="view" role="img" aria-label="Vorlage und Stiche übereinander">
       <defs>
         <filter id="red" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">
@@ -69,23 +162,45 @@
       <image id="layer-source"/>
       <g id="layer-underlay"></g>
       <g id="layer-cover"></g>
+      <image id="photo"/>
       <g id="layer-missing" mask="url(#uncovered)"><image id="missing-source" filter="url(#red)"/></g>
       <g id="layer-jumps"></g>
       <g id="layer-points"></g>
       <g id="layer-foreign"></g>
+      <g id="layer-hoop"></g>
       <g id="ruler"></g>
+      <g id="pointer"></g>
     </svg>
+    <div id="notice" hidden>
+      <p role="alert"></p>
+      <button id="shrink"></button>
+    </div>
+    <div id="guide" hidden>
+      <p role="status"></p>
+      <button id="stop-aligning">Abbrechen</button>
+    </div>
     <nav>
-      <label>Vorlage <input type="range" id="blend" min="0" max="100" value="50" aria-label="Von Vorlage zu Stichen überblenden"> Stiche</label>
-      <label title="Rot: Teile der Vorlage, die voraussichtlich kein Faden bedeckt. Gerechnet mit 0,5 mm breitem Faden"><input type="checkbox" data-layer="missing"> Fehlende Stellen</label>
-      <label><input type="checkbox" data-layer="underlay"> Unterlage</label>
-      <label><input type="checkbox" data-layer="jumps"> Sprünge</label>
-      <label><input type="checkbox" data-layer="points"> Einstiche</label>
+      <div class="tabs">
+        <button data-view="thread" aria-pressed="true">Garn</button>
+        <button data-view="stitches" aria-pressed="false">Stiche</button>
+      </div>
+      <label>Vorlage <input type="range" id="blend" min="0" max="100" value="100" aria-label="Von Vorlage zu Stickerei überblenden"> Stickerei</label>
+      <label hidden>Foto <input type="range" id="photo-blend" min="0" max="100" aria-label="Wie stark das Foto die Stickerei überdeckt"></label>
+      <label data-in-view="thread" title="Wie stark der Faden den Stoff zusammenzieht. 100 % ist die Erwartung für deinen Stoff, 0 % wäre ganz steifer Stoff.">Stoffzug
+        <input type="range" id="pull" min="0" max="200" step="10" value="100"> <output id="pull-value">100 %</output></label>
+      <label data-in-view="thread">Ablauf <input type="range" id="progress" min="0" max="1000" value="1000" aria-label="Bis zu welchem Stich gezeigt wird"></label>
+      <label data-in-view="thread">Stofffarbe <input type="color" id="fabric" value="#c9ccce"></label>
+      <label title="Rot: Teile der Vorlage, die voraussichtlich kein Faden bedeckt"><input type="checkbox" data-layer="missing"> Fehlende Stellen</label>
+      <label><input type="checkbox" data-layer="hoop"> Rahmen</label>
+      <label data-in-view="stitches"><input type="checkbox" data-layer="underlay"> Unterlage</label>
+      <label title="Fäden, mit denen die Maschine zur nächsten Form springt. Sie bleiben liegen, wenn die Maschine sie nicht abschneidet."><input type="checkbox" data-layer="jumps"> Sprungfäden</label>
+      <label data-in-view="stitches"><input type="checkbox" data-layer="points"> Einstiche</label>
       <label hidden><input type="checkbox" data-layer="foreign" checked> Andere Datei</label>
-      <button id="measure" aria-pressed="false">Messen</button>
+      <button id="measure" aria-pressed="false" title="In der Ansicht „Stiche“ rastet das Lineal auf Einstiche ein, in „Garn“ gilt genau die angeklickte Stelle.">Messen</button>
       <button id="fit">Ganzes Motiv zeigen</button>
       <output id="distance"></output>
     </nav>
   </main>
+  <article id="sheet" hidden></article>
 </body>
 </html>

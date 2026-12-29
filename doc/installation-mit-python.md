@@ -98,7 +98,7 @@ TrueStitch schließen und **Schritt 2 wiederholen**. Das holt immer den neuesten
 ## Entfernen
 
 Den Ordner `truestitch-app` löschen, unter Windows auch das Symbol auf dem Desktop. Die beim
-ersten Start geladenen 5 MB liegen hier:
+ersten Start geladenen 5 MB und deine Messwerte vom [Kalibrieren](09-kalibrieren.md) liegen hier:
 
 | System | Ordner |
 |---|---|

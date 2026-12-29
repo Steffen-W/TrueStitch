@@ -45,6 +45,7 @@ Garn einsinkt.
 
 ## Reihenfolge
 
+- TrueStitch stickt in der Reihenfolge der Zeichnung, das Unterste zuerst.
 - Die richtige Lage geht vor wenigen Farbwechseln: Weiße Schrift auf blauer Fläche
   muss nach dem Blau kommen, auch wenn Weiß schon vorher dran war.
 - Möglichst von der Mitte nach außen sticken, damit sich keine Falten sammeln.

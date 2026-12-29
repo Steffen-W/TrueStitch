@@ -13,22 +13,26 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-from shapely import LinearRing, MultiLineString, MultiPoint, Point, Polygon, polygonize, unary_union
+from shapely import LinearRing, MultiLineString, MultiPoint, Point, Polygon, STRtree, polygonize, unary_union
+from shapely.affinity import scale
+from shapely.errors import ShapelyError
 
 from truestitch import inkstitch
+from truestitch.columns import Column
+from truestitch.plan import Bounds, Skipped, UnstitchableError
 
 Ring = list[tuple[float, float]]  # Punkte eines Teilpfads in Pixeln
+FindColumns = Callable[[Polygon], list[Column] | None]
+_Found = tuple[Polygon, list[Column] | None]  # Teil einer Fläche und seine Spalten
 
 _SHAPES = {"path", "rect", "circle", "ellipse", "line", "polyline", "polygon"}
 _NOT_DRAWN = {"defs", "clipPath", "mask", "symbol", "pattern", "marker"}  # nur über einen Verweis sichtbar
-_TEXT = "Text kann nicht direkt gestickt werden. In Inkscape: Pfad → Objekt in Pfad umwandeln."
-_REFUSED_TAGS = {
-    "text": _TEXT,
-    "flowRoot": _TEXT,
-    "foreignObject": _TEXT,
-    "image": "Fotos und Bilder können nicht direkt gestickt werden. In Inkscape: Pfad → Bitmap nachzeichnen.",
-    "use": "Klone können nicht gestickt werden. In Inkscape: Bearbeiten → Klon → Klonverbindung auftrennen.",
-    "svg": "Eine SVG in der SVG wird nicht unterstützt. Bitte die Gruppe auflösen.",
+_TEXT = ("Text kann nicht direkt gestickt werden.", "In Inkscape: Pfad → Objekt in Pfad umwandeln.")
+_TEXT_TAGS = {"text", "flowRoot", "foreignObject"}
+_REFUSED_TAGS = dict.fromkeys(_TEXT_TAGS, _TEXT) | {  # Grund und Rat
+    "image": ("Fotos und Bilder können nicht direkt gestickt werden.", "In Inkscape: Pfad → Bitmap nachzeichnen."),
+    "use": ("Klone können nicht gestickt werden.", "In Inkscape: Bearbeiten → Klon → Klonverbindung auftrennen."),
+    "svg": ("Eine SVG in der SVG wird nicht unterstützt.", "Bitte die Gruppe auflösen."),
 }
 
 _INKSCAPE = "{http://www.inkscape.org/namespaces/inkscape}"
@@ -41,6 +45,8 @@ _PERCENT_OF = dict.fromkeys(("x", "width", "cx", "rx", "x1", "x2"), 0)
 _PERCENT_OF |= dict.fromkeys(("y", "height", "cy", "ry", "y1", "y2"), 1)
 _PERCENT_OF |= dict.fromkeys(("r", "stroke-width"), 2)
 
+_VISIBLE = 1e-6  # kleinste sichtbare Länge oder Fläche in Pixeln
+
 
 @dataclass(frozen=True, slots=True)
 class Page:
@@ -52,20 +58,69 @@ class Page:
 
 
 @dataclass(frozen=True, slots=True)
+class Extent:
+    place: Bounds  # ohne Strichbreite
+    line_mm: float  # Strichbreite, bei Flächen 0
+
+
+@dataclass(frozen=True, slots=True)
 class Drawing:
     svg: Any
     page: Page
     nodes: list[Any]  # sichtbare Formen in Zeichenreihenfolge, jede mit eigener ID und nur Füllung oder nur Kontur
+    skipped: list[Skipped]
+    columns: set[str]  # IDs der Satinspalten, die aus Flächen entstanden sind
 
-    def size_mm(self) -> tuple[float, float]:
-        """Größe ohne Strichbreite."""
-        boxes = [node.bounding_box(node.getparent().composed_transform()) for node in self.nodes]
-        total = sum((box for box in boxes if box is not None), inkstitch.load().inkex.BoundingBox())
-        return total.width * self.page.mm_per_unit, total.height * self.page.mm_per_unit
+    def extents(self) -> list[Extent]:
+        places = [(node, self._place(node)) for node in self.nodes]
+        return [Extent(place, self._line_mm(node)) for node, place in places if place is not None]
+
+    def _line_mm(self, node: Any) -> float:
+        return width_mm(node) if _has(node, "stroke") and node.get("id") not in self.columns else 0
+
+    def has_strays(self) -> bool:
+        """Ob Formen ganz außerhalb der Zeichenfläche liegen, dort übersieht man sie leicht."""
+        width, height = self.page.size_mm
+        places = filter(None, map(self._place, self.nodes))
+        return any(p.right < 0 or p.bottom < 0 or p.left > width or p.top > height for p in places)
+
+    def skip(self, node: Any, error: UnstitchableError, previous: Any = None) -> None:
+        """Merkt sich eine ausgelassene Form. Schnitt und Halt danach gehen an die Form davor."""
+        self.skipped.append(Skipped(error.problem, error.advice, self._place(node)))
+        for setting in _KEPT_SETTINGS & set(node.attrib):
+            if previous is not None and node.get(setting).lower() == "true":
+                previous.set(setting, "true")
+
+    def require(self, rest: list[Any]) -> None:
+        """Bricht ab, wenn nichts zum Sticken übrig ist, wenn möglich mit dem Grund."""
+        if not rest and self.skipped:
+            raise ValueError(f"{self.skipped[0].problem} {self.skipped[0].advice}")
+        if not rest:
+            raise ValueError("Die SVG enthält keine stickbaren Formen.")
+
+    def _place(self, node: Any) -> Bounds | None:
+        try:
+            box = node.bounding_box(node.getparent().composed_transform())
+        except (AttributeError, TypeError, ValueError, RecursionError):  # Klone ohne Ziel oder von sich selbst
+            box = None
+        if box is None or node.TAG in _TEXT_TAGS:  # inkex kennt die Größe von Text nicht
+            return None
+        left, top, _width, _height = self.svg.get_viewbox()
+        scale = self.page.mm_per_unit
+        return Bounds(
+            (box.left - left) * scale, (box.top - top) * scale, (box.right - left) * scale, (box.bottom - top) * scale
+        )
 
 
-def load(path: Path, width_mm: float | None, is_satin: Callable[[float], bool]) -> Drawing:
-    """``is_satin`` sagt zu einer Strichbreite in mm, ob daraus Satin wird."""
+def load(
+    path: Path, width_mm: float | None, is_satin: Callable[[float], bool], find_columns: FindColumns = lambda _: None
+) -> Drawing:
+    """Liest die Formen. Was sich nicht sticken lässt, kommt in ``Drawing.skipped``.
+
+    ``is_satin`` sagt zu einer Strichbreite in mm, ob daraus Satin wird.
+
+    ``find_columns`` zerlegt eine schmale Fläche in mm in Satinspalten oder lehnt das ab.
+    """
     svg = _read(path)
     page = _set_page(svg, width_mm)
     _freeze_styles(svg)
@@ -74,26 +129,72 @@ def load(path: Path, width_mm: float | None, is_satin: Callable[[float], bool]) 
     shapes = [node for node in svg.iter("*") if _is_shape(node, svg)]
     taken = set(svg.xpath("//@id"))
     _name(shapes, taken)
+    ready = {node for node in shapes if node.get(_INKSTITCH + "satin_column", "").lower() == "true"}
     _drop_settings(svg)
 
-    nodes = []
-    for node in shapes:
+    def split(node: Any) -> list[Any]:
+        if node.TAG in ("text", "flowRoot") and not "".join(node.itertext()).strip():
+            return []  # leere Reste, wie Inkscape sie hinterlässt
+        if node.TAG in _REFUSED_TAGS:
+            raise UnstitchableError(*_REFUSED_TAGS[node.TAG])
+        if node in ready:
+            raise UnstitchableError(
+                "Fertige Satinspalten aus Ink/Stitch werden nicht unterstützt.",
+                "Bitte eine Linie mit der gewünschten Breite zeichnen.",
+            )
         _resolve_lengths(node, svg)
-        points = _points(node)  # einmal je Form, denn Kurven anzunähern kostet die meiste Zeit
+        points = _points(node)  # weiterreichen statt neu berechnen, denn Kurven anzunähern kostet Zeit
         _simplify_paint(node, points)
         if not (_has(node, "fill") or _has(node, "stroke")):
-            continue
+            return []
         _refuse_unsupported(node)
-        if _is_drawn(node, points):
-            nodes += _split(node, points, is_satin, taken) if _has(node, "stroke") else [_fill_nonzero(node, points)]
-    if not nodes:
-        raise ValueError("Die SVG enthält keine stickbaren Formen.")
-    return Drawing(svg, page, nodes)
+        if _has(node, "stroke"):
+            return _split(node, points, is_satin, taken) if _is_drawn(node, _lines(points)) else []
+        area, has_false_hole = _filled_area(node, points, "fill-rule")
+        if not _is_drawn(node, area):
+            return []
+        parts = _split_area(node, points, area, find_columns, taken)
+        drawing.columns.update(part.get("id") for part in parts if _has(part, "stroke"))
+        return parts or [_fill_nonzero(node, area) if has_false_hole else node]
+
+    def previous() -> Any:
+        return drawing.nodes[-1] if drawing.nodes else None
+
+    drawing = Drawing(svg, page, [], [], set())
+    for node in shapes:
+        try:
+            parts = split(node)
+        except UnstitchableError as error:
+            drawing.skip(node, error, previous())
+            continue
+        except ShapelyError:
+            problem = UnstitchableError("Eine Form ist zu verschlungen.", "Bitte in einfachere Formen aufteilen.")
+            drawing.skip(node, problem, previous())
+            continue
+        except (ArithmeticError, LookupError, TypeError, ValueError):  # je nach Fehler in der Datei etwas anderes
+            problem = UnstitchableError("Eine Form ist nicht lesbar.", "Bitte neu zeichnen.")
+            drawing.skip(node, problem, previous())
+            continue
+        for part in parts:
+            if _has(part, "stroke") and _is_tiny(part, part.get_path()):
+                problem = UnstitchableError("Eine Linie ist zu kurz zum Sticken.", "Bitte entfernen oder verlängern.")
+                drawing.skip(part, problem, previous())
+            else:
+                drawing.nodes.append(part)
+    drawing.require(drawing.nodes)
+    return drawing
 
 
 def width_mm(node: Any) -> float:
     """Strichbreite nach allen Transformationen."""
     return round(float(_element(node).stroke_width) / inkstitch.load().pixels_per_mm, 4)
+
+
+def column_to_grain_deg(node: Any) -> float:
+    """Richtung einer Linie, über ihre Länge gemittelt: 0 senkrecht, also entlang der Maschen, 90 waagerecht."""
+    steps = np.concatenate([np.diff(np.array(ring), axis=0) for ring in _points(node) if len(ring) > 1])
+    angles = np.degrees(np.arctan2(np.abs(steps[:, 0]), np.abs(steps[:, 1])))
+    return float(np.average(angles, weights=np.hypot(steps[:, 0], steps[:, 1])))
 
 
 def _read(path: Path) -> Any:
@@ -166,8 +267,9 @@ def _lift_clips(svg: Any) -> None:
         own = engine.inkex.Transform(clip.attrib.pop("transform", None))
         svg.append(clip)
         for clone in list(clip.iterchildren("{http://www.w3.org/2000/svg}use")):  # so schreibt es Illustrator
-            if clone.href is not None:
+            if clone.href is not None and clone.href not in (clone, *clone.iterancestors()):
                 _inherit_clip(clip, clone)
+                clone.style["stroke-width"] = "0"  # die Linie zählt hier nicht
                 _resolve_lengths(clone, svg)
                 shift = tuple(clone.to_dimensionless(clone.attrib.pop(name, "0")) for name in ("x", "y"))
                 clone.transform @= engine.inkex.Transform(translate=shift)  # unlink() setzte ihn an die falsche Stelle
@@ -184,6 +286,8 @@ def _lift_clips(svg: Any) -> None:
             ):
                 _inherit_clip(clip, child)
                 child.transform = own @ child.transform
+                child.style.pop("stroke-width", None)  # die Linie zählt hier nicht
+                child.set("stroke-width", "0")
                 _resolve_lengths(child, svg)
                 areas.append(_filled_area(child, _points(child), "clip-rule")[0])
             clip.remove(child)
@@ -207,7 +311,7 @@ def _drop_root_transform(svg: Any) -> None:
 
 
 def _is_shape(node: Any, svg: Any) -> bool:
-    """Ob die Form zu zeichnen ist. Was sich nie sticken lässt, wird gleich abgelehnt."""
+    """Ob die Form oder etwas, das sich nie sticken lässt, zu sehen ist."""
     if node is svg or (node.TAG not in _SHAPES and node.TAG not in _REFUSED_TAGS):
         return False
     if _style(node, "visibility", "visible") != "visible":
@@ -215,11 +319,9 @@ def _is_shape(node: Any, svg: Any) -> bool:
     for part in [node, *node.iterancestors()]:
         if part.TAG in _NOT_DRAWN or _style(part, "display") == "none" or _number(_style(part, "opacity", "1")) == 0:
             return False
-    if node.TAG == "foreignObject" and node.getparent().TAG == "switch":  # Beigabe von Illustrator, nie sichtbar
-        return False
-    if node.TAG in _REFUSED_TAGS:
-        raise ValueError(f"{node.get('id') or node.TAG}: {_REFUSED_TAGS[node.TAG]}")
-    return True
+        if part.TAG in _REFUSED_TAGS and part is not node and part is not svg:  # wird als Ganzes ausgelassen
+            return False
+    return not (node.TAG == "foreignObject" and node.getparent().TAG == "switch")  # Beigabe von Illustrator
 
 
 def _name(nodes: list[Any], taken: set[str]) -> None:
@@ -242,11 +344,6 @@ def _free_name(wish: str, taken: set[str]) -> str:
 def _drop_settings(svg: Any) -> None:
     """Entfernt fremde Ink/Stitch-Einstellungen, denn sie würden die Werte aus den Profilen verfälschen."""
     for node in list(svg.iter("*")):
-        if node.get(_INKSTITCH + "satin_column", "").lower() == "true":
-            raise ValueError(
-                f"{node.get('id')}: Fertige Satinspalten aus Ink/Stitch werden nicht unterstützt. "
-                "Bitte eine Linie mit der gewünschten Breite zeichnen."
-            )
         if node.tag.startswith(_INKSTITCH):
             node.getparent().remove(node)
             continue
@@ -258,25 +355,30 @@ def _drop_settings(svg: Any) -> None:
 
 def _refuse_unsupported(node: Any) -> None:
     """Lehnt ab, was Ink/Stitch übergehen oder falsch darstellen würde."""
-    problem = None
+    problem: tuple[str, str] | None = None
+    if _has(node, "fill") and _has(node, "stroke"):
+        problem = ("Eine Form hat Füllung und Kontur zugleich.", "Bitte in zwei Formen trennen.")
     if any(node.get(name) for name in _CONNECTOR):
-        problem = "Verbinder und Ink/Stitch-Befehle werden nicht unterstützt. Bitte als normalen Pfad zeichnen."
+        problem = ("Verbinder und Ink/Stitch-Befehle werden nicht unterstützt.", "Bitte als normalen Pfad zeichnen.")
     if any(_style(node, f"marker-{place}", "none") != "none" for place in ("start", "mid", "end")):
-        problem = "Pfeilspitzen und Markierungen bitte als eigene Form zeichnen."
+        problem = ("Pfeilspitzen und Markierungen werden nicht unterstützt.", "Bitte als eigene Form zeichnen.")
     for part in [node, *node.iterancestors()]:
         if _style(part, "mask", "none") != "none":
-            problem = "Masken werden nicht unterstützt. Bitte die Form selbst zuschneiden."
+            problem = ("Masken werden nicht unterstützt.", "Bitte die Form selbst zuschneiden.")
         if _style(part, "filter", "none") != "none":
-            problem = "Filter wie Schatten oder Unschärfe können nicht gestickt werden. Bitte entfernen."
+            problem = ("Filter wie Schatten oder Unschärfe können nicht gestickt werden.", "Bitte entfernen.")
         if _style(part, "transform", "none") != "none":
-            problem = "Eine Transformation im Stil (CSS) wird nicht unterstützt. Bitte als normale SVG exportieren."
+            problem = (
+                "Eine Transformation im Stil (CSS) wird nicht unterstützt.",
+                "Bitte als normale SVG exportieren.",
+            )
         if _has_strange_clip(part):
-            problem = "Diese Art der Beschneidung wird nicht unterstützt. Bitte die Form selbst zuschneiden."
+            problem = ("Diese Art der Beschneidung wird nicht unterstützt.", "Bitte die Form selbst zuschneiden.")
     dashes = re.split(r"[\s,]+", _style(node, "stroke-dasharray", "none"))
     if _has(node, "stroke") and any(_number(length) > 0 for length in dashes):
-        problem = "Gestrichelte Linien werden nicht unterstützt. Bitte die Striche einzeln zeichnen."
+        problem = ("Gestrichelte Linien werden nicht unterstützt.", "Bitte die Striche einzeln zeichnen.")
     if problem:
-        raise ValueError(f"{node.get('id')}: {problem}")
+        raise UnstitchableError(*problem)
 
 
 def _has_strange_clip(part: Any) -> bool:
@@ -302,7 +404,7 @@ def _resolve_lengths(node: Any, svg: Any) -> None:
             node.set(name, str(_number(value) * sizes[reference]))
     stroke_width = _style(node, "stroke-width", "1")
     if not re.fullmatch(r"[-+.\de]+\s*([a-z]+|%)?", stroke_width, re.IGNORECASE):
-        raise ValueError(f"{node.get('id')}: Die Strichbreite „{stroke_width}“ ist nicht lesbar. Bitte neu zuweisen.")
+        raise UnstitchableError(f"Die Strichbreite „{stroke_width}“ ist nicht lesbar.", "Bitte neu zuweisen.")
     if stroke_width.endswith("%"):
         node.style["stroke-width"] = str(_number(stroke_width) * sizes[2])
 
@@ -326,7 +428,7 @@ def _plain_color(node: Any, paint: str, default: str) -> str:
         if _number((modern[3] or "1").strip()) == 0:
             return "none"
         color = f"{modern[1]}({','.join(modern[2].split())})"
-    with_alpha = re.fullmatch(r"#(?:(\w{6})(\w{2})|(\w{3})(\w))", color)
+    with_alpha = re.fullmatch(r"#(?:([\da-f]{6})([\da-f]{2})|([\da-f]{3})([\da-f]))", color, re.ASCII | re.IGNORECASE)
     if with_alpha:  # inkex übergeht die Deckkraft in dieser Schreibweise
         if int(with_alpha[2] or with_alpha[4], 16) == 0:
             return "none"
@@ -335,37 +437,35 @@ def _plain_color(node: Any, paint: str, default: str) -> str:
     inkex = inkstitch.load().inkex
     try:
         parsed = inkex.Color(color)
-    except (inkex.ColorError, ValueError) as error:
-        raise ValueError(f"{node.get('id')}: Die Farbe „{color}“ ist nicht lesbar. Bitte neu zuweisen.") from error
-    return "none" if parsed.alpha == 0 else str(parsed.to_rgb())
+        return "none" if parsed.alpha == 0 else str(parsed.to_rgb())
+    except (inkex.ColorError, ValueError, IndexError, TypeError) as error:
+        raise UnstitchableError(f"Die Farbe „{color}“ ist nicht lesbar.", "Bitte neu zuweisen.") from error
 
 
 def _swatch(node: Any, paint: str) -> str:
     """Inkscape speichert benannte Farben als Verlauf mit nur einer Farbe."""
-    gradient = node.get_computed_style(paint)
+    try:
+        gradient = node.get_computed_style(paint)
+    except ValueError as error:
+        raise UnstitchableError("Die Farbe einer Form fehlt in der Datei.", "Bitte neu zuweisen.") from error
     stops = getattr(gradient, "stops", [])
     if len(stops) != 1:
-        raise ValueError(
-            f"{node.get('id')}: Verläufe und Muster können nicht gestickt werden. Bitte eine Farbe wählen."
-        )
+        raise UnstitchableError("Verläufe und Muster können nicht gestickt werden.", "Bitte eine Farbe wählen.")
     return _style(stops[0], "stop-color", "black")
 
 
-def _is_drawn(node: Any, points: list[Ring]) -> bool:
-    """Ob von der Form etwas zu sehen ist, auch nach dem Beschneiden."""
-    if _has(node, "fill") and _has(node, "stroke"):
-        raise ValueError(f"{node.get('id')}: Füllung und Kontur bitte in zwei Formen trennen.")
-    lines = _lines(points)
-    if lines.length == 0:
+def _is_drawn(node: Any, visible: Any) -> bool:
+    """Ob von den Linien oder der Fläche etwas zu sehen ist, auch nach dem Beschneiden."""
+    if visible.length == 0:
         return _has(node, "stroke") and _style(node, "stroke-linecap") == "round"  # ein Punkt
-    visible = lines if _has(node, "stroke") else _filled_area(node, points, "fill-rule")[0]
     for part in [node, *node.iterancestors("{http://www.w3.org/2000/svg}g")]:
         if part.clip is None:
             continue
         if len(part.clip) == 0:
             return False
         visible = visible.intersection(inkstitch.load().clip_area(part))
-    return (visible.length if _has(node, "stroke") else visible.area) > 1e-6  # nur berührt ist nicht sichtbar
+    size = visible.length if _has(node, "stroke") else visible.area
+    return float(size) > _VISIBLE  # nur berührt ist nicht sichtbar
 
 
 def _split(node: Any, points: list[Ring], is_satin: Callable[[float], bool], taken: set[str]) -> list[Any]:
@@ -379,23 +479,22 @@ def _split(node: Any, points: list[Ring], is_satin: Callable[[float], bool], tak
     if satin:
         _refuse_clipped(node, points)
     pieces = node.get_path().break_apart()
-    dots = [_is_dot(node, piece) for piece in pieces]
-    if not any(dots) and (not satin or len(pieces) < 2):
+    tiny = [_is_tiny(node, piece) for piece in pieces]
+    dots = [is_tiny and _style(node, "stroke-linecap") == "round" for is_tiny in tiny]
+    if not any(tiny) and (not satin or len(pieces) < 2):
         return [node]
 
-    name = node.get("id")
-    names = (
-        [name] if len(pieces) == 1 else [_free_name(f"{name}-{number}", taken) for number in range(1, len(pieces) + 1)]
-    )
+    names = _part_names(node.get("id"), len(pieces), taken)
     parts = _replace(node, [_circle(node, p) if dot else p for p, dot in zip(pieces, dots, strict=True)], names)
     for part, dot in zip(parts, dots, strict=True):
         if dot:
             part.style["fill"] = part.style["stroke"]
             part.style["stroke"] = "none"
-    for part in parts[:-1]:
-        for setting in _KEPT_SETTINGS:  # gilt erst nach dem letzten Stück
-            part.attrib.pop(setting, None)
     return parts
+
+
+def _part_names(name: str, count: int, taken: set[str]) -> list[str]:
+    return [name] if count == 1 else [_free_name(f"{name}-{number}", taken) for number in range(1, count + 1)]
 
 
 def _refuse_clipped(node: Any, points: list[Ring]) -> None:
@@ -404,17 +503,13 @@ def _refuse_clipped(node: Any, points: list[Ring]) -> None:
     if element.clip_shape is not None:
         line = _lines(points).buffer(element.stroke_width / 2, cap_style="flat")
         if not element.clip_shape.contains(line):
-            raise ValueError(f"{node.get('id')}: Beschnittene Linien werden nicht unterstützt. Bitte die Linie kürzen.")
+            raise UnstitchableError("Beschnittene Linien werden nicht unterstützt.", "Bitte die Linie kürzen.")
 
 
-def _is_dot(node: Any, piece: Any) -> bool:
+def _is_tiny(node: Any, piece: Any) -> bool:
     """Ob das Stück kürzer als ein Pixel ist, also rund 0,26 mm."""
     box = piece.transform(inkstitch.load().node_transform(node)).bounding_box()
-    if math.hypot(box.width, box.height) >= 1:
-        return False
-    if _style(node, "stroke-linecap") != "round":
-        raise ValueError(f"{node.get('id')}: Diese Linie ist zu kurz zum Sticken. Bitte entfernen oder verlängern.")
-    return True
+    return math.hypot(box.width, box.height) < 1
 
 
 def _circle(node: Any, piece: Any) -> Any:
@@ -436,21 +531,67 @@ def _refuse_distorted(node: Any) -> None:
     """Ink/Stitch kennt nur eine Breite je Linie. Verzerrt wäre sie je nach Richtung verschieden."""
     widest, narrowest = _stretch(node)
     if widest > 1.02 * narrowest or _style(node, "vector-effect", "none") != "none":
-        raise ValueError(
-            f"{node.get('id')}: Die Breite dieser verzerrten Linie ist nicht eindeutig. "
-            "Bitte neu zeichnen oder in Inkscape: Pfad → Kontur in Pfad umwandeln."
+        raise UnstitchableError(
+            "Die Breite einer verzerrten Linie ist nicht eindeutig.",
+            "Bitte neu zeichnen oder in Inkscape: Pfad → Kontur in Pfad umwandeln.",
         )
 
 
-def _fill_nonzero(node: Any, points: list[Ring]) -> Any:
+def _split_area(node: Any, points: list[Ring], area: Any, find_columns: FindColumns, taken: set[str]) -> list[Any]:
+    """Macht aus schmalen Teilen einer Fläche Satinspalten, jeder Buchstabe eines Worts zählt einzeln.
+
+    Ohne schmale Teile bleibt ``node`` unverändert und die Liste leer.
+    """
+    if _element(node).clip_shape is not None:  # Beschneidungen übergeht Ink/Stitch bei Satin
+        return []
+    pixels_per_mm = inkstitch.load().pixels_per_mm
+    found = [
+        (part, find_columns(scale(part, 1 / pixels_per_mm, 1 / pixels_per_mm, origin=(0, 0))))
+        for part in getattr(area, "geoms", [area])
+        if part.area > _VISIBLE  # wo eine Kurve sich selbst berührt, bleiben unsichtbare Splitter
+    ]
+    if not any(columns for _, columns in found):
+        return []
+
+    paths: list[Any] = []
+    widths_mm: list[float | None] = []
+    to_node = -inkstitch.load().node_transform(node)
+    for part, columns in _in_order(found, points):
+        paths += [_rails(column, pixels_per_mm).transform(to_node) for column in columns or []]
+        widths_mm += [column.width_mm for column in columns or []]
+        if columns is None:
+            paths.append(_outline(part).transform(to_node))
+            widths_mm.append(None)
+    parts = _replace(node, paths, _part_names(node.get("id"), len(paths), taken))
+    for part, width in zip(parts, widths_mm, strict=True):
+        if width is not None:
+            part.style |= {"stroke": part.style["fill"], "fill": "none", "stroke-width": "1"}
+            part.style["stroke-width"] = str(width * pixels_per_mm / _element(part).stroke_width)
+    return parts
+
+
+def _in_order(found: list[_Found], points: list[Ring]) -> list[_Found]:
+    """Teile in der Reihenfolge, in der sie gezeichnet sind."""
+    first = [len(points)] * len(found)
+    starts = [Point(ring[0]) for ring in points]
+    pairs = STRtree([part for part, _ in found]).query(starts, predicate="dwithin", distance=1e-6)
+    for start, part in pairs.T.tolist():
+        first[part] = min(first[part], start)
+    return [found[i] for i in sorted(range(len(found)), key=first.__getitem__)]
+
+
+def _rails(column: Column, pixels_per_mm: float) -> Any:
+    """Beide Kanten als Teilpfade. Ink/Stitch verbindet gleich viele Punkte der Reihe nach."""
+    rails = (" L".join(f"{x} {y}" for x, y in rail * pixels_per_mm) for rail in (column.left, column.right))
+    return inkstitch.load().inkex.Path(" ".join(f"M{rail}" for rail in rails))
+
+
+def _fill_nonzero(node: Any, area: Any) -> Any:
     """Vereinigt sich überlappende Teile.
 
     Ink/Stitch macht aus jeder Überlappung ein Loch. In einer SVG gilt das nur bei der Füllregel
     ``evenodd``. Üblich ist ``nonzero``: Ein Loch entsteht nur, wo sich die Umläufe aufheben.
     """
-    area, has_false_hole = _filled_area(node, points, "fill-rule")
-    if not has_false_hole:
-        return node
     to_node = -inkstitch.load().node_transform(node)
     return _replace(node, [_outline(area).transform(to_node)], [node.get("id")])[0]
 
@@ -491,7 +632,10 @@ def _outline(area: Any) -> Any:
 
 
 def _replace(node: Any, paths: list[Any], names: list[str]) -> list[Any]:
-    """Ersetzt ``node`` durch Formen mit denselben Eigenschaften und anderem Umriss."""
+    """Ersetzt ``node`` durch Formen mit denselben Eigenschaften und anderem Umriss.
+
+    Schnitt und Halt gelten erst nach der letzten.
+    """
     parts = []
     for path in paths:
         part = inkstitch.load().inkex.PathElement(attrib={k: v for k, v in node.attrib.items() if k != "id"})
@@ -501,6 +645,9 @@ def _replace(node: Any, paths: list[Any], names: list[str]) -> list[Any]:
     node.delete()
     for part, name in zip(parts, names, strict=True):  # erst jetzt ist der alte Name frei
         part.set("id", name)
+    for part in parts[:-1]:
+        for setting in _KEPT_SETTINGS:
+            part.attrib.pop(setting, None)
     return parts
 
 

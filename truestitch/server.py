@@ -9,21 +9,23 @@ import tempfile
 import urllib.request
 import webbrowser
 from collections.abc import Callable
+from dataclasses import asdict
 from pathlib import Path
 from typing import Annotated, Any
 
 import uvicorn
-from fastapi import Body, FastAPI, Request, Response
+from fastapi import Body, FastAPI, Query, Request, Response
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
-from truestitch import data_path
+from truestitch import calibration, data_path, plate, rules, sheet
 from truestitch.digitize import Report, digitize
 from truestitch.download import engine_dir
-from truestitch.plan import blocks_to_json
+from truestitch.plan import TooLargeError, blocks_to_json
 from truestitch.profiles import DEFAULT_MATERIAL, Profiles, materials
 from truestitch.reader import read
+from truestitch.settings import Settings
 from truestitch.worker import Abandoned, Worker
 
 HOST, PORT = "127.0.0.1", 8880
@@ -46,7 +48,16 @@ worker = Worker()
 
 @app.exception_handler(ValueError)
 async def explain(_request: Request, error: Exception) -> JSONResponse:
-    return JSONResponse({"detail": str(error)}, status_code=422)
+    answer: dict[str, Any] = {"detail": str(error)}
+    if isinstance(error, TooLargeError):
+        answer["fitting_width_mm"] = error.fitting_width_mm
+    return JSONResponse(answer, status_code=422)
+
+
+@app.exception_handler(calibration.Conflict)
+async def refuse(_request: Request, _error: Exception) -> JSONResponse:
+    message = "Inzwischen haben sich die gespeicherten Messwerte geändert, zum Beispiel in einem anderen Fenster."
+    return JSONResponse({"detail": message}, status_code=409)
 
 
 @app.exception_handler(Abandoned)
@@ -64,12 +75,42 @@ async def get_example() -> FileResponse:
     return FileResponse(EXAMPLE, media_type="image/svg+xml", headers=ALWAYS_FRESH)
 
 
+@app.get("/api/calibration")
+async def get_calibration(material: str) -> dict[str, Any]:
+    return calibration.describe(material)
+
+
+@app.post("/api/calibration")
+async def set_calibration(material: str, revision: str, readings: calibration.Readings) -> dict[str, Any]:
+    calibration.save(material, readings, revision)
+    return calibration.describe(material)
+
+
+@app.get("/api/plate")
+async def get_plate(material: str, number: int) -> dict[str, Any]:
+    """Testplatte als Zeichnung für die Vorschau und wo die Ablesungen darauf liegen."""
+    built = plate.build(number, calibration.load(material))
+    return {"svg": built.svg().decode(), "readings": {name: asdict(place) for name, place in built.readings.items()}}
+
+
+class PlanRequest(Settings):
+    job: str
+    material: str
+    width_mm: float | None = None
+    plate: int | None = None  # statt der hochgeladenen Zeichnung eine Testplatte in Originalgröße
+
+
 @app.post("/api/plan")
-async def make_plan(
-    request: Request, job: str, material: str, width_mm: float | None = None, svg: Upload = b""
-) -> Response:
+async def make_plan(request: Request, query: Annotated[PlanRequest, Query()], svg: Upload = b"") -> Response:
     """Stichplan und PES zusammen: So lädt man genau das herunter, was man sieht."""
-    return await _compute(request, job, _plan, svg, material, width_mm)
+    profiles, width_mm = calibration.load(query.material), query.width_mm
+    variants: dict[str, Profiles] = {}
+    if query.plate is None:
+        profiles = query.apply(profiles)
+    else:
+        built = plate.build(query.plate, profiles)
+        svg, width_mm, variants = built.svg(), None, built.variants
+    return await _compute(request, query.job, _plan, svg, profiles, width_mm, variants)
 
 
 @app.get("/api/progress")
@@ -100,14 +141,24 @@ async def _compute[*Args](
     return Response(await worker.run(job_id, is_abandoned, job, *args), media_type="application/json")
 
 
-def _plan(report: Report, svg: bytes, material: str, width_mm: float | None) -> bytes:
+def _plan(
+    report: Report, svg: bytes, profiles: Profiles, width_mm: float | None, variants: dict[str, Profiles]
+) -> bytes:
     with tempfile.TemporaryDirectory(prefix="truestitch-") as folder:
         source, pes = Path(folder) / "motiv.svg", Path(folder) / "motiv.pes"
         source.write_bytes(svg)
-        result = digitize(source, Profiles.load(material), width_mm, report)
+        result = digitize(source, profiles, width_mm, report, variants)
         report("pes", 0, 0)
         result.write(pes)
-        extra = {"size_mm": result.plan.size_mm(), "pes": base64.b64encode(pes.read_bytes()).decode()}
+        # Auf den Testplatten ist Absicht, was sonst auffiele.
+        findings = [] if variants else rules.check(result.plan, profiles)
+        extra = {
+            "findings": [asdict(finding) for finding in findings],
+            "size_mm": result.plan.size_mm(),
+            "pes": base64.b64encode(pes.read_bytes()).decode(),
+            "sheet": sheet.describe(result.plan, profiles),
+            "settings": Settings.of(profiles).model_dump(),
+        }
         return json.dumps(result.plan.to_json() | extra).encode()
 
 

@@ -4,6 +4,8 @@ Macht aus einer Zeichnung (SVG) eine Stickdatei (PES) für die **Brother Innov-i
 Vorlage und Stiche liegen im Browser übereinander, sodass du vor dem Sticken siehst, was
 herauskommt. Alles läuft auf deinem Rechner, deine Dateien werden nirgends hochgeladen.
 
+![Die Oberfläche: links Stoff, Breite und Hinweise, rechts das Motiv als gesticktes Garn](doc/bilder/oberflaeche.png)
+
 > **Noch in Entwicklung.** Bisher wurde nichts gestickt, die Werte für die Stoffe sind
 > geschätzt. Bitte immer zuerst auf einem Reststück testen.
 
@@ -57,7 +59,8 @@ Dann läuft TrueStitch dort leider nicht.
 
 Weiter geht es bei [Benutzen](#benutzen).
 
-Läuft das fertige Programm bei dir nicht oder soll es ohne gehen: [Mit Python installieren](doc/installation-mit-python.md).
+Läuft das fertige Programm bei dir nicht oder soll es ohne gehen:
+[Mit Python installieren](doc/installation-mit-python.md).
 
 ## Benutzen
 
@@ -66,18 +69,29 @@ Nach einigen Sekunden öffnet sich die Seite im Browser. TrueStitch arbeitet ohn
 1. SVG in das Fenster ziehen. Sie wird sofort umgerechnet, links siehst du den Fortschritt.
    Große Flächen können eine Minute dauern.
 2. Stoff wählen und bei Bedarf eine andere Breite eintragen.
-3. Unten den Regler von *Vorlage* zu *Stiche* schieben: So siehst du, ob Details verloren
-   gehen. *Fehlende Stellen* markiert rot, was voraussichtlich kein Faden bedeckt.
-4. **PES herunterladen** und auf einen USB-Stick kopieren.
+3. Rechts siehst du, wie es voraussichtlich wird. Mit dem Regler *Vorlage – Stickerei* blendest du
+   zum Vergleich über. *Fehlende Stellen* markiert rot, was voraussichtlich kein Faden bedeckt.
+   Links stehen Hinweise, falls sich etwas schlecht sticken lässt.
+4. **PES herunterladen** und auf einen USB-Stick kopieren. *Stickzettel drucken* fasst zusammen,
+   welcher Rahmen, welche Nadel und welches Garn dazugehören.
+
+**Genauer für deinen Stoff:** Unter *Stoff kalibrieren* gibt es drei Testplatten zum Sticken. Was
+gut aussieht, liest du mit bloßem Auge ab und trägst es ein: [Anleitung](doc/09-kalibrieren.md).
 
 Das Fenster, in dem du TrueStitch gestartet hast, muss offen bleiben. Zum Beenden schließen
 oder dort Strg+C drücken.
 
 **Was die SVG braucht:** Linien werden je nach Breite zu Laufstich oder Satin, gefüllte
-Formen zu Füllstich. Texte vorher in Pfade umwandeln (Inkscape: *Pfad → Objekt in Pfad
-umwandeln*). Formen mit Füllung **und** Kontur bitte trennen. Fotos und Farbverläufe gehen
-nicht. Das Motiv darf höchstens 260 × 160 mm groß sein. Passt etwas nicht, sagt TrueStitch,
-was zu ändern ist.
+Formen zu Füllstich. Linien über 6 mm Breite bitte als gefüllte Form zeichnen. Texte vorher in
+Pfade umwandeln (Inkscape: *Pfad → Objekt in Pfad umwandeln*). Formen mit Füllung **und** Kontur
+bitte trennen. Fotos und Farbverläufe gehen nicht. Das Motiv darf höchstens
+260 × 160 mm groß sein. Geht ein Teil nicht, fehlt nur dieser. TrueStitch sagt, welcher das ist und
+was zu ändern wäre.
+
+**Schrift und schmale Formen** stickt TrueStitch als Satin, auch wenn sie gefüllt gezeichnet sind. Die
+Stiche liegen dann quer zum Strich und folgen jedem Bogen. Das geschieht nur, wenn der Satin die Form
+gut genug trifft, sonst bleibt sie eine Fläche mit geraden Reihen. Am besten klappt es bei Schriften
+ohne Serifen mit 1 bis 6 mm breiten Strichen. Abschalten lässt es sich unter *Feineinstellungen*.
 
 ## Aktualisieren
 
@@ -86,7 +100,8 @@ damit ersetzen. Die Warnung beim ersten Start kommt dann noch einmal.
 
 ## Entfernen
 
-Die heruntergeladene Datei und den entpackten Ordner löschen, mehr ist nicht nötig.
+Die heruntergeladene Datei und den entpackten Ordner löschen. Falls du Stoffe kalibriert
+hast, auch den [Ordner mit den Messwerten](doc/09-kalibrieren.md#so-wird-gerechnet).
 
 ## Mitentwickeln
 
@@ -99,7 +114,8 @@ uv run pre-commit install   # prüft ab jetzt jeden Commit
 uv run truestitch
 ```
 
-Konzept, Technik und Stickwissen: [doc/](doc/README.md)
+Technik, Stickwissen und alle Zahlenwerte: [doc/](doc/README.md). Was noch fehlt oder ungeprüft ist:
+[Offen](doc/08-offen.md). Es geht auch [ohne Browser](doc/06-oberflaeche.md#kommandozeile).
 
 ## Lizenz
 

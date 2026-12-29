@@ -20,6 +20,7 @@ dependencies = [
     "numpy>=2.2.6",
     "pillow",
     "platformdirs>=4.9",
+    "pydantic>=2",
     "pystitch==1.0.0",
     "shapely>=2.1.2",
     "tinycss2>=1.0.1",

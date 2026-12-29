@@ -39,27 +39,5 @@
       ],
       "available": true
     }
-  ],
-  "formats": [
-    "pes",
-    "phc",
-    "pen",
-    "dst"
-  ],
-  "export_format": "pes",
-  "export_grid_mm": 0.1,
-  "speed_spm": {
-    "min": 70,
-    "max": 850
-  },
-  "max_fabric_thickness_mm": 2.0,
-  "jump_trim": {
-    "available": true,
-    "min_length_mm_range": null,
-    "needle_for_short_jumps": "75/11 gold"
-  },
-  "max_stitches": null,
-  "max_color_changes": null,
-  "max_stitch_length_mm": null,
-  "filename_stem_recommended": "^[A-Za-z0-9_-]+$"
+  ]
 }

@@ -15,10 +15,10 @@ from statistics import median
 import pytest
 from shapely import LineString
 
-from truestitch import inkstitch
+from truestitch import inkstitch, rules, sheet
 from truestitch.check import compare
 from truestitch.digitize import Result, digitize
-from truestitch.plan import ColorBlock, Stitch
+from truestitch.plan import ColorBlock, Stitch, TooLargeError
 from truestitch.profiles import DEFAULT_MATERIAL, PROFILE_DIR, Profiles, machine, materials
 from truestitch.reader import read
 
@@ -164,12 +164,89 @@ def test_too_many_colors_are_refused(profiles: Profiles, tmp_path: Path) -> None
     result.write(tmp_path / "a.pes")
 
 
+def test_only_refused_shapes_are_explained(profiles: Profiles, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="zu breit für Satin"):
+        digitize(_draw(tmp_path, '<path d="M10 20H30" stroke="red" stroke-width="12"/>'), profiles)
+
+
+FAR_LINE = '<path d="M500 0V20" stroke="red" stroke-width="8"/>'  # zu breit für Satin
+
+
+def test_skipped_line_does_not_count_for_the_size(profiles: Profiles, tmp_path: Path) -> None:
+    plan = digitize(_draw(tmp_path, SQUARE + FAR_LINE), profiles).plan
+    assert len(plan.objects) == len(plan.skipped) == 1
+
+
+def test_only_refused_shapes_that_are_too_large_get_a_width(profiles: Profiles, tmp_path: Path) -> None:
+    """Kleiner gestickt sind die Linien womöglich schmal genug."""
+    svg = _draw(tmp_path, FAR_LINE + FAR_LINE.replace("500", "10"))
+    with pytest.raises(TooLargeError) as refusal:
+        digitize(svg, profiles)
+    assert len(digitize(svg, profiles, refusal.value.fitting_width_mm).plan.objects) == 2
+
+    # Passend zur Maschine wäre diese Linie immer noch zu breit für Satin.
+    svg = _draw(tmp_path, '<path d="M10 10H400" stroke="red" stroke-width="20"/>')
+    with pytest.raises(TooLargeError) as refusal:
+        digitize(svg, profiles)
+    [line] = digitize(svg, profiles, refusal.value.fitting_width_mm).plan.objects
+    assert line.type == "satin"
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "shape"),
+    [
+        (600, 330, '<path d="M20 10h20v20h-20Z M554 302h20v20h-20Z"/>'),  # Flächen, nur an den Ecken, das geht schnell
+        (300, 900, '<path d="M50 20V880" stroke="red" stroke-width="20"/>'),  # hochkant, die Linie zählt mit
+        (400, 400, '<path d="M10 10L390 390" stroke="red" stroke-width="1"/>'),
+        # Die dicke Linie wird erst beim Verkleinern schmal genug für Satin und zählt dann mit.
+        (700, 80, '<path d="M10 10H480" stroke="red"/><path d="M10 40H690" stroke="red" stroke-width="8"/>'),
+    ],
+)
+def test_suggested_width_fits(width: int, height: int, shape: str, profiles: Profiles, tmp_path: Path) -> None:
+    svg = tmp_path / "a.svg"
+    svg.write_text(
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}mm" height="{height}mm" '
+        f'viewBox="0 0 {width} {height}">{shape}</svg>'
+    )
+    with pytest.raises(TooLargeError, match="schafft höchstens") as refusal:
+        digitize(svg, profiles)
+    result = digitize(svg, profiles, refusal.value.fitting_width_mm)
+    assert not sheet.describe(result.plan, profiles)["hoop"]["is_tight"]
+    long, short = machine()["max_pattern_mm"]
+    size = sorted(result.plan.size_mm())
+    assert max(size[1] / long, size[0] / short) > 0.9  # und nicht unnötig klein
+
+
+def test_tiny_page_gets_no_width(profiles: Profiles, tmp_path: Path) -> None:
+    svg = tmp_path / "a.svg"
+    svg.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="2mm" height="2mm" viewBox="0 0 2 2">'
+        '<rect width="2000" height="1000"/></svg>'
+    )
+    with pytest.raises(TooLargeError, match="Seite an die Zeichnung anpassen") as refusal:
+        digitize(svg, profiles)
+    assert refusal.value.fitting_width_mm is None
+
+
 def test_jumps_must_fit_the_frame_too(profiles: Profiles, monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
     result = digitize(_draw(tmp_path, SQUARE), profiles)
     far = ColorBlock("#ff0000", (*result.plan.blocks[0].stitches, Stitch(300, 0, "jump", None, None)))
     monkeypatch.setattr("truestitch.digitize._convert", lambda *_: (far,))
     with pytest.raises(ValueError, match="schafft höchstens"):
         digitize(tmp_path / "a.svg", profiles)
+
+
+def test_almost_equal_needle_points_are_no_difference(profiles: Profiles, tmp_path: Path) -> None:
+    """Hier liegen zwei Einstiche fast aufeinander und genau auf einer Rundungsgrenze der PES."""
+    outline = (
+        "M34.27713154132272 28.83217867833077 L34.110693206483646 28.62565471382533 L32.13581950016905 "
+        "29.131535032421784 L30.47855570614479 29.556056931436732 L31.32759950417468 32.870584519485256 "
+        "L33.78026734484406 32.24231326108436 L34.96609057596788 33.07513474501747 L36.02607836364973 "
+        "31.9591143098621 L37.20423658982132 30.718676758096127 L34.72336148628938 28.362360305752944Z"
+    )
+    svg = _draw(tmp_path, f"<path d='{outline}'/>")
+    svg.write_text(svg.read_text().replace('"40mm"', '"80mm"').replace("0 0 40 40", "0 0 80 80"))
+    digitize(svg, profiles).write(tmp_path / "a.pes")
 
 
 def test_failed_export_keeps_the_old_file(result: Result, tmp_path: Path) -> None:
@@ -473,9 +550,10 @@ def test_width_scales_the_drawing(profiles: Profiles) -> None:
     assert [obj.target_width_mm for obj in plan.objects] == [3.2, 6.0, None]
 
 
-def test_too_wide_line_is_refused(profiles: Profiles) -> None:
-    with pytest.raises(ValueError, match="satin_breit"):
-        digitize(TEST_SVG, profiles, width_mm=100)
+def test_too_wide_line_is_skipped(profiles: Profiles) -> None:
+    plan = digitize(TEST_SVG, profiles, width_mm=100).plan
+    assert "satin_breit" not in {obj.id for obj in plan.objects}
+    assert [part.problem for part in plan.skipped] == ["Eine Linie ist zu breit für Satin."]
 
 
 @pytest.mark.parametrize(
@@ -520,7 +598,6 @@ def test_unusable_svg_is_explained(profiles: Profiles, tmp_path: Path, content: 
         ("<linearGradient id='g'><stop/><stop/></linearGradient><path d='M0 0H5V5Z' fill='url(#g)'/>", "Verläufe"),
         ("<path d='M5 5V9M8 5V9' fill='none' stroke='red' inkstitch:satin_column='true'/>", "Fertige Satinspalten"),
         ("<rect width='0.1' height='0.1'/>", "zu klein"),
-        ("<rect width='20' height='20'/><rect x='30' width='0.1' height='0.1'/>", "zu klein"),
         ("<path d='M5 5 Q'/>", "keine stickbaren Formen"),
         ("<circle cx='9' cy='9' r='1' fill='none' stroke='red' stroke-width='5'/>", "zu eng"),
         (f"<mask id='m'/><g mask='url(#m)'>{SQUARE}</g>", "Masken"),
@@ -545,12 +622,112 @@ def test_unusable_svg_is_explained(profiles: Profiles, tmp_path: Path, content: 
         (BAR.replace('"2"', '"calc(1px + 2px)"'), "Strichbreite"),
         (BAR.replace("H25", "h0.1"), "zu kurz"),
         ("<text>&nbsp;</text>", "keine gültige SVG"),
-        ("<rect width='300' height='20'/>", "300.0 × 20.0 mm.*260 × 160"),
+        ("<rect width='300' height='20'/>", "300 × 20 mm.*260 × 160"),
     ],
 )
 def test_unstitchable_shape_is_explained(profiles: Profiles, tmp_path: Path, content: str, message: str) -> None:
     with pytest.raises(ValueError, match=message):
         digitize(_draw(tmp_path, content), profiles)
+
+
+@pytest.mark.parametrize(
+    ("content", "problem"),
+    [
+        ("<text x='3' y='30'>A</text>", "Text"),
+        ("<image id='i' x='5' y='25' width='9' height='9'/>", "Bilder"),
+        ("<svg><path d='M0 0H5V5Z'/></svg>", "SVG in der SVG"),
+        ("<path d='M5 25H9V29Z' fill='red' stroke='blue'/>", "Füllung und Kontur"),
+        ("<rect x='5' y='25' width='0.1' height='0.1'/>", "zu klein"),
+        ("<path d='M5 25H20' fill='none' stroke='red' stroke-width='9'/>", "zu breit"),
+        ("<path d='M5 25H5.1' fill='none' stroke='red' stroke-width='2'/>", "zu kurz"),
+        ("<path d='M5 25V29M8 25V29' fill='none' stroke='red' inkstitch:satin_column='true'/>", "Fertige Satinspalten"),
+        ("<path d='M5 25H9V29Z' fill='var(--c)'/>", "nicht lesbar"),
+        ("<path d='M5 25H9V29Z' fill='#gggg'/>", "nicht lesbar"),
+        ("<path d='M5 25H9V29Z' fill='rgb(1 2)'/>", "nicht lesbar"),
+        ("<path d='M5 25H9V29Z' fill='device-cmyk(1,1,1,1)'/>", "nicht lesbar"),
+        ("<path d='M5 25H9V29Z' fill='hsl(1)'/>", "nicht lesbar"),
+        ("<path d='M5 25H9V29Z' fill='url(#fehlt)'/>", "fehlt in der Datei"),
+    ],
+)
+def test_one_bad_shape_does_not_stop_the_rest(profiles: Profiles, tmp_path: Path, content: str, problem: str) -> None:
+    result = digitize(_draw(tmp_path, content + SQUARE + BAR), profiles)
+    assert [obj.type for obj in result.plan.objects] == ["fill", "satin"]
+    result.write(tmp_path / "a.pes")
+    [skipped] = result.plan.skipped
+    assert problem in skipped.problem
+    assert skipped.advice
+    if "<text" not in content and "<svg" not in content:
+        assert skipped.place is not None
+        assert (skipped.place.left, skipped.place.top) == pytest.approx((5, 25), abs=0.01)
+    finding = rules.check(result.plan, profiles)[0]
+    assert finding.rule == "skipped"
+    assert finding.text.startswith("Ein Teil fehlt in der Stickerei: ")
+
+
+def test_only_the_short_piece_of_a_line_is_skipped(profiles: Profiles, tmp_path: Path) -> None:
+    plan = digitize(_draw(tmp_path, BAR.replace("H25", "H25M5 20h0.1")), profiles).plan
+    assert (len(plan.objects), len(plan.skipped)) == (1, 1)
+
+
+def test_same_problems_are_told_once(profiles: Profiles, tmp_path: Path) -> None:
+    dots = "".join(f"<rect x='{x}' y='30' width='0.1' height='0.1'/>" for x in (5, 15, 25))
+    plan = digitize(_draw(tmp_path, SQUARE + dots), profiles).plan
+    [finding] = rules.check(plan, profiles)
+    assert finding.text.startswith("3 Teile fehlen")
+    assert len(finding.places) == 3
+
+
+def test_place_is_right_when_the_page_is_moved(profiles: Profiles, tmp_path: Path) -> None:
+    svg = _draw(tmp_path, SQUARE + "<rect x='30' y='25' width='0.1' height='0.1'/>")
+    svg.write_text(svg.read_text().replace('viewBox="0 0 40 40"', 'viewBox="10 5 20 20"'))
+    [skipped] = digitize(svg, profiles).plan.skipped
+    assert skipped.place is not None
+    assert (skipped.place.left, skipped.place.top) == pytest.approx((40, 40), abs=0.01)
+
+
+@pytest.mark.parametrize(
+    "content",
+    [
+        "<polygon/>",
+        "<path d='M5 25H9V29Z' clip-path='url(\"#a b\")'/>",
+        "<use id='u' href='#u'/>",
+        "<g id='a'><use href='#b'/></g><use id='b' href='#a'/>",
+        "<clipPath id='c'><use id='u' href='#u'/></clipPath><g clip-path='url(#c)'><path d='M5 25H9V29Z'/></g>",
+        "<clipPath id='c'><use id='u' href='#c'/></clipPath><g clip-path='url(#c)'><path d='M5 25H9V29Z'/></g>",
+        "<clipPath id='c' clip-path='url(#c)'><path d='M0 0H9V9Z'/></clipPath><path d='M5 5H9V9Z' clip-path='url(#c)'/>",
+    ],
+)
+def test_broken_part_does_not_stop_the_rest(profiles: Profiles, tmp_path: Path, content: str) -> None:
+    plan = digitize(_draw(tmp_path, content + SQUARE), profiles).plan
+    assert len(plan.objects) == 1
+    assert plan.skipped
+
+
+def test_bad_clip_does_not_stop_the_rest(profiles: Profiles, tmp_path: Path) -> None:
+    clip = "<clipPath id='c'><rect width='20' height='20' stroke-width='abc'/></clipPath>"
+    assert len(digitize(_draw(tmp_path, clip + SQUARE), profiles).plan.objects) == 1
+
+
+def test_empty_text_is_no_problem(profiles: Profiles, tmp_path: Path) -> None:
+    assert digitize(_draw(tmp_path, SQUARE + "<text x='3' y='5'> <tspan/></text>"), profiles).plan.skipped == ()
+
+
+@pytest.mark.parametrize("bad", ["M30 30h0.1v0.1h-0.1Z", "M30 30H31"])
+def test_stop_after_a_skipped_part_remains(profiles: Profiles, tmp_path: Path, bad: str) -> None:
+    """Der Halt gehört ans Ende der ganzen Form, auch wenn ihr letztes Stück fehlt."""
+    good = "M5 5h2v10h6v2h-8Z"
+    paint = "fill='red'" if "Z" in bad else "fill='none' stroke='red' stroke-width='9'"
+    shapes = [f"<path d='{good}' fill='red'/>", f"<path d='{bad}' {paint} inkstitch:stop_after='true'/>"]
+    if "Z" in bad:
+        shapes = [f"<path d='{good}{bad}' fill='red' inkstitch:stop_after='true'/>"]
+    plan = digitize(_draw(tmp_path, "".join(shapes) + BAR.replace("M5 10H25", "M5 25H25")), profiles).plan
+    assert len(plan.skipped) == 1
+    assert [s.command for s in plan.stitches()].count("stop") == 1
+
+
+def test_forgotten_shape_off_the_page_is_mentioned(profiles: Profiles, tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="außerhalb der Zeichenfläche"):
+        digitize(_draw(tmp_path, SQUARE + "<rect x='400' width='5' height='5'/>"), profiles)
 
 
 def test_all_profiles_load() -> None:

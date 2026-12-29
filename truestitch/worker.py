@@ -6,6 +6,7 @@ von Ink/Stitch reißt den Server nicht mit.
 """
 
 import asyncio
+import logging
 import multiprocessing
 import signal
 import tempfile
@@ -15,8 +16,11 @@ from multiprocessing.connection import Connection
 
 from truestitch import inkstitch
 from truestitch.digitize import Report
+from truestitch.plan import TooLargeError
 
 POLL_S = 0.02
+
+_log = logging.getLogger(__name__)
 
 
 class Abandoned(Exception):
@@ -84,12 +88,15 @@ class Worker:
                         self.progress = message
                 result, problem = message
             except (EOFError, OSError) as error:
+                if process := self._process:  # sonst hat ihn der Server selbst beendet
+                    await asyncio.to_thread(process.join, 1)  # erst danach steht der Rückgabewert fest
+                    _log.error("Der Rechenprozess ist abgebrochen, Rückgabewert %s", process.exitcode)
                 raise ValueError("Diese Datei lässt sich nicht verarbeiten, die Berechnung ist abgebrochen.") from error
             finally:
                 if not finished:
                     self.stop()
         if problem is not None:
-            raise ValueError(problem)
+            raise problem
         answer: R = result
         return answer
 
@@ -107,10 +114,12 @@ def _serve(pipe: Connection, folder: str) -> None:
             job, args = pipe.recv()
         except EOFError:  # der Server ist weg
             return
-        answer: tuple[object, str | None]
+        answer: tuple[object, ValueError | None]
         try:
             answer = (job(report, *args), None)
-        except ValueError as error:
-            answer = (None, str(error))
+        except TooLargeError as error:
+            answer = (None, error)
+        except ValueError as error:  # auch aus fremden Bibliotheken, die sich nicht immer übertragen lassen
+            answer = (None, ValueError(str(error)))
         pipe.send((True, answer))
         del job, args, answer  # sonst blieben sie bis zum nächsten Auftrag im Speicher
