@@ -24,6 +24,9 @@ Der einfachste Weg: Du musst nichts installieren. Eine Datei hat etwa 50 MB.
 | Mac mit Intel-Prozessor, ab macOS 14 | [TrueStitch-Mac-Intel.zip](https://github.com/Steffen-W/TrueStitch/releases/latest/download/TrueStitch-Mac-Intel.zip) |
 | Linux (Ubuntu ab 24.04, Mint ab 22) | [TrueStitch-Linux.zip](https://github.com/Steffen-W/TrueStitch/releases/latest/download/TrueStitch-Linux.zip) |
 
+Das Allerneueste, aber wenig erprobt, gibt es als
+[Vorabversion](https://github.com/Steffen-W/TrueStitch/releases/tag/vorab).
+
 **Beim ersten Start kommt unter Windows und auf dem Mac eine Warnung.** TrueStitch ist nicht
 kostenpflichtig signiert, deshalb kennt dein Rechner den Herausgeber nicht. Lass es nur zu,
 wenn du die Datei von dieser Seite geladen hast und ihr vertraust. Schalte dafür keinen

@@ -11,11 +11,6 @@ Alles, was fehlt oder ungeprüft ist, steht nur hier. Die übrigen Seiten beschr
 - Ob ±0,2 mm zuverlässig erreichbar sind, zeigen erst mehrere unabhängige Stickversuche.
 - Der Vergleich mit Embroidery Magic und LumaStitch am selben Motiv steht aus.
 
-## Noch nicht veröffentlicht
-
-Es gibt noch kein Release auf GitHub. Bis dahin führen die Download-Links im
-[README](../README.md#herunterladen-und-starten) ins Leere.
-
 ## Fehlt im Programm
 
 - Ecken gezeichneter Linien von Hand teilen, das geht bisher nur bei Flächen

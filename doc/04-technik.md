@@ -357,8 +357,10 @@ dieses Format nicht.
 
 [`truestitch.spec`](../truestitch.spec) packt mit PyInstaller alles in eine Datei, samt Python und
 Ink/Stitch. GitHub baut sie für Windows, Linux und Mac und probiert sie dort aus
-([`programm.yml`](../.github/workflows/programm.yml)): von Hand gestartet nur zum Ausprobieren,
-bei einem Tag wie `v0.1.0` als öffentliches Release, sofern auch alle Tests bestehen. Auf dem eigenen Rechner:
+([`programm.yml`](../.github/workflows/programm.yml)). Jeder Push auf
+`master` ersetzt die [Vorabversion](https://github.com/Steffen-W/TrueStitch/releases/tag/vorab). Ein Tag wie `v0.1.0`
+hängt die Programme an das Release mit diesem Namen und legt es an, falls es noch fehlt. Beides geschieht nur, wenn
+alle Tests bestehen. Auf dem eigenen Rechner:
 
 ```sh
 uv run --group programm pyinstaller truestitch.spec

@@ -2,7 +2,7 @@
 name: Test
 on:
   push:
-    branches: ["**"]
+    branches-ignore: [master] # dort gehören die Tests zu programm.yml
   pull_request:
   workflow_call: # vor jeder Veröffentlichung, siehe programm.yml
 permissions:
