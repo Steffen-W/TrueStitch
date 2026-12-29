@@ -1,5 +1,6 @@
 """Aufruf: ``truestitch`` öffnet die Oberfläche, mit Angaben übernimmt die Kommandozeile."""
 
+import io
 import multiprocessing
 import os
 import sys
@@ -8,6 +9,9 @@ from truestitch import command, server
 
 
 def main() -> int:
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):  # umgeleitet kennt Windows sonst kein „→“ und bricht ab
+            stream.reconfigure(encoding="utf-8", errors=stream.errors)
     usage = command.parser()
     args = usage.parse_args()
     opens_page = len(sys.argv) == 1

@@ -1,5 +1,6 @@
 """Die Kommandozeile, allein und zusammen mit einer laufenden Oberfläche."""
 
+import io
 import json
 import os
 import sys
@@ -46,6 +47,18 @@ def run(monkeypatch: pytest.MonkeyPatch, *args: str) -> int:
     except SystemExit as end:  # so endet argparse
         assert isinstance(end.code, int)
         return end.code
+
+
+def test_redirected_output_under_windows(monkeypatch: pytest.MonkeyPatch) -> None:
+    Path("text.svg").write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40">'
+        '<rect width="20" height="20"/><text y="30">A</text></svg>',
+        encoding="utf-8",
+    )
+    written = io.BytesIO()
+    monkeypatch.setattr(sys, "stdout", io.TextIOWrapper(written, encoding="cp1252", write_through=True))
+    assert run(monkeypatch, "text.svg") == 0
+    assert "→" in written.getvalue().decode()
 
 
 def test_report_and_pictures(monkeypatch: pytest.MonkeyPatch, capfdbinary: pytest.CaptureFixture[bytes]) -> None:
