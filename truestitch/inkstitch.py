@@ -8,6 +8,7 @@ import importlib
 import importlib.abc
 import importlib.machinery
 import json
+import os
 import sys
 import tempfile
 import types
@@ -190,9 +191,13 @@ def load() -> Engine:
     # Eigene Einstellungen: Eine vorhandene Ink/Stitch-Installation darf das Ergebnis nicht
     # beeinflussen und wird nicht verändert. Der Zwischenspeicher ist aus: Er läge auf
     # der Platte und verliert die Markierungen der Stiche. Ink/Stitch liest die Einstellungen nur beim Import.
+    # Den Ordner von Inkscape sucht es im fertigen Programm unter Windows mit win32api, das dort fehlt.
     with tempfile.TemporaryDirectory(prefix="truestitch-") as config:
         (Path(config) / "settings.json").write_text(json.dumps({"cache_size": 0}))
-        with patch.object(platformdirs, "user_config_dir", lambda *_args, **_kwargs: config):
+        with (
+            patch.object(platformdirs, "user_config_dir", lambda *_args, **_kwargs: config),
+            patch.dict(os.environ, INKSCAPE_PROFILE_DIR=config),
+        ):
             elements = importlib.import_module("lib.elements")
             _keep_cover_tags(elements.SatinColumn)
             clamp_path = importlib.import_module("lib.utils.clamp_path")
