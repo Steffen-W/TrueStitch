@@ -246,7 +246,7 @@ def _plan(
             "size_mm": result.plan.size_mm(),
             "pes": base64.b64encode(pes.read_bytes()).decode(),
             "sheet": sheet.describe(result.plan, profiles),
-            "settings": Settings.of(profiles).model_dump(),
+            "settings": Settings.of(profiles).model_dump(exclude={"coverage"}),  # steckt in fill_spacing_mm
             "calibration": calibrated,
         }
         return json.dumps(result.plan.to_json() | extra).encode()

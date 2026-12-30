@@ -50,6 +50,19 @@ def test_setting_reaches_the_stitches(tmp_path: Path, shape: str, settings: dict
     assert after / before == pytest.approx(ratio, rel=0.2)
 
 
+def test_coverage_follows_the_material() -> None:
+    profiles = Profiles.load("tshirt_jersey").changed({"fill_spacing_mm": 0.3})
+    for chosen, spacing in (
+        ({"coverage": "light"}, 0.36),
+        ({}, 0.3),
+        ({"coverage": "dense"}, 0.24),
+        ({"coverage": "dense", "fill_spacing_mm": 0.5}, 0.5),
+    ):
+        changed = Settings.model_validate(chosen).apply(profiles)
+        assert changed.material["fill_spacing_mm"] == spacing
+        assert changed.digitizing["satin"] == profiles.digitizing["satin"]
+
+
 def test_angle_turns_the_rows(tmp_path: Path) -> None:
     def spread(plan: Plan, axis: str) -> int:
         return len({round(getattr(stitch, axis), 1) for stitch in plan.needle_points("flaeche", "cover")})
@@ -88,7 +101,9 @@ def test_without_underlay_no_measurement_applies() -> None:
         assert profiles.satin_compensation(3, 0).source == source
 
 
-@pytest.mark.parametrize("wrong", [{"satin_spacing_mm": 0}, {"fill_spacing_mm": "nan"}, {"unbekannt": 1}])
+@pytest.mark.parametrize(
+    "wrong", [{"satin_spacing_mm": 0}, {"coverage": "viel"}, {"fill_spacing_mm": "nan"}, {"unbekannt": 1}]
+)
 def test_wrong_settings_are_refused(wrong: dict[str, Any]) -> None:
     assert client.post("/api/plan", params=SHIRT | wrong, content=EXAMPLE.read_bytes()).status_code == 422
 

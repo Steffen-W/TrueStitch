@@ -18,7 +18,15 @@ Ink/Stitch misst den Satinabstand von Spitze zu Spitze, also Hin- und Rückstich
 zusammen. Vor Vergleichen mit anderen Programmen die Zählweise prüfen.
 
 Beim Füllstich zählt dagegen jede Reihe einzeln. Rechnerisch schließt eine Fläche mit 40er-Garn erst bei 0,20 mm
-ganz. Für helles Garn auf dunklem Stoff lohnt sich deshalb dieser Wert, der Stoff verzieht sich dabei aber stärker.
+ganz. Für helles Garn auf dunklem Stoff lohnt sich deshalb *Dicht*, der Stoff verzieht sich dabei aber stärker.
+
+| Deckung der Flächen | Reihenabstand | bei 0,25 mm |
+|---|---|---|
+| Leicht | 1,2 × Wert des Stoffs | 0,30 mm |
+| Normal | Wert des Stoffs, geschätzt oder abgelesen | 0,25 mm |
+| Dicht | 0,8 × Wert des Stoffs | 0,20 mm |
+
+Satin deckt durch Hin- und Rückstich schon und ändert sich dabei nicht.
 
 Satinabstand, Reihenabstand und die kleinste Satinbreite ersetzt die
 [Kalibrierung](09-kalibrieren.md) durch abgelesene Werte. Alles außer dem Tempo lässt sich unter

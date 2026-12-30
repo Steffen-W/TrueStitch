@@ -71,7 +71,8 @@ Nach einigen Sekunden öffnet sich die Seite im Browser. TrueStitch arbeitet ohn
 
 1. SVG in das Fenster ziehen. Sie wird sofort umgerechnet, links siehst du den Fortschritt.
    Große Flächen können eine Minute dauern.
-2. Stoff wählen und bei Bedarf eine andere Breite eintragen.
+2. Stoff wählen und bei Bedarf eine andere Breite eintragen. Für helles Garn auf dunklem Stoff die Deckung
+   auf *Dicht* stellen.
 3. Rechts siehst du, wie es voraussichtlich wird. Mit dem Regler *Vorlage – Stickerei* blendest du
    zum Vergleich über. *Fehlende Stellen* markiert rot, was voraussichtlich kein Faden bedeckt.
    Links stehen Hinweise, falls sich etwas schlecht sticken lässt.

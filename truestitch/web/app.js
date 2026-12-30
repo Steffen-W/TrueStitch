@@ -44,6 +44,11 @@ function problem(status, { detail, fitting_width_mm: fittingWidth }) {
   return Object.assign(new Error(text), { status, fittingWidth });
 }
 
+const COVERAGE_HINTS = {
+  light: "Bleibt weicher. Gut für dünnen Stoff, wenn Garn und Stoff ähnliche Farben haben.",
+  normal: "Passt für die meisten Motive.",
+  dense: "Gut für starken Kontrast, zum Beispiel Weiß auf Dunkelblau. Wird steifer und kann dünnen Stoff wellen. Satin, auch schmale Schrift, bleibt gleich.",
+};
 const settingFields = [...document.querySelectorAll("[data-setting]")];
 
 /** Alles, wovon die Stiche außer der Zeichnung abhängen. */
@@ -57,8 +62,13 @@ function options() {
 function chosenSettings() {
   const chosen = settingFields.filter((field) => (field.type === "checkbox" ? !field.checked : field.value !== ""))
     .map((field) => [field.dataset.setting, field.type === "checkbox" ? false : field.value]);
-  $("settings-changed").hidden = chosen.length === 0;
-  return Object.fromEntries(chosen);
+  const settings = Object.fromEntries(chosen);
+  const { coverage, ...fine } = settings;
+  $("settings-changed").hidden = Object.keys(fine).length === 0;
+  $("coverage").disabled = "fill_spacing_mm" in fine;
+  $("coverage-hint").textContent = "fill_spacing_mm" in fine
+    ? "Gerade gilt der Abstand der Reihen aus den Feineinstellungen." : COVERAGE_HINTS[coverage ?? "normal"];
+  return settings;
 }
 
 /** Gegenstück zu `options`, ohne die Breite. Der Stoff wird dabei nicht gemerkt, denn den hat niemand hier gewählt. */
@@ -228,7 +238,7 @@ function showPlan(answer) {
   showStep("pes", "done");
   $("count").textContent = "";
   $("width").placeholder = german(plan.page_mm[0], 1);
-  for (const field of settingFields) field.placeholder = `${plan.settings[field.dataset.setting]}`.replace(".", ",");
+  for (const field of document.querySelectorAll("#settings input")) field.placeholder = `${plan.settings[field.dataset.setting]}`.replace(".", ",");
   const [width, height] = plan.size_mm.map((side) => german(side, 1));
   const colors = plan.blocks.length === 1 ? "1 Farbe" : `${plan.blocks.length} Farben`;
   const count = plan.sheet.colors.reduce((sum, { stitches }) => sum + stitches, 0);

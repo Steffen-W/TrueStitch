@@ -86,7 +86,7 @@ umrechnen: mal Breite der viewBox, geteilt durch page_mm[0].
   material      Stoff. "calibration" sagt, worauf seine Werte beruhen: none = geschätzt, current = gemessen,
                 outdated oder damaged = Messwerte gelten nicht mehr. Ändern lässt es sich nur
                 durch Kalibrieren, siehe oben. "measured_on": Tag der Messung
-  settings      Feineinstellungen, die gelten
+  settings      Feineinstellungen, die gelten. Die Deckung (coverage) steckt schon in fill_spacing_mm
   size_mm       Größe der Stickerei, page_mm: die der Zeichenfläche. --breite meint die Zeichenfläche
   findings      Hinweise, wichtigste zuerst: Nummer wie im PNG, Rat und Stellen als [links, oben, rechts, unten],
                 so auch für --ausschnitt. "rule": "skipped" heißt: Dieser Teil der Zeichnung fehlt in der Stickerei.
@@ -157,7 +157,8 @@ def _settings() -> dict[str, str]:
     for name, schema in Settings.model_json_schema()["properties"].items():
         rule = schema.get("anyOf", [schema])[0]
         limits = f"{rule['minimum']:g} bis {rule['maximum']:g}" if "minimum" in rule else "true oder false"
-        lines[name] = f"  {name:<18} {limits:<16} {rule['description']}"
+        limits = "|".join(rule.get("enum", [limits]))
+        lines[name] = f"  {name:<18} {limits:<18} {rule['description']}"
     return lines
 
 

@@ -14,7 +14,7 @@ Alles, was fehlt oder ungeprüft ist, steht nur hier. Die übrigen Seiten beschr
 
 - Ecken gezeichneter Linien von Hand teilen, das geht bisher nur bei Flächen
 - Mittellinie oder Kanten einer Satinspalte von Hand verschieben
-- Dichtere Stiche bei hellem Garn auf dunklem Stoff, etwa 0,25 mm Reihenabstand
+- Deckung selbst nach Garn- und Stofffarbe vorschlagen. Bisher wählt der Mensch *Dicht*.
 - Hinweise auf zu kleine Schrift (Großbuchstaben unter 5 mm) und auf Innenräume, die zugehen (unter 0,5 mm)
 - Aneinanderstoßende Formen automatisch überlappen lassen, etwa 0,3 mm
 - Verzug quer zur Stichrichtung (Push) an Linienenden ausgleichen

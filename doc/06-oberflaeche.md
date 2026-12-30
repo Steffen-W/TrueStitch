@@ -18,6 +18,8 @@ brauchbaren Standard. Eine Anleitung für den Einstieg steht im [README](../READ
   Datei ist alles wieder da.
 - **Stickzettel drucken:** Bild, Größe, Rahmen, Stickzeit, Vlies, Folie, Nadel, Garnfolge, Tempo und eine
   kurze Liste zum Abhaken vor dem Start. Strg+P druckt denselben Zettel, immer passend zum Bild.
+- **Deckung der Flächen:** Leicht, Normal oder Dicht, gerechnet vom Wert des Stoffs, siehe
+  [03-parameter.md](03-parameter.md#stichwerte). Ein eigener Abstand unter *Feineinstellungen* hat Vorrang.
 - **Feineinstellungen:** Abstände, Stichlängen, Richtung der Reihen, Zugabe, Grenzen für Satin, Satin und
   Laufstich für schmale Flächen, Unterlage. Leere Felder folgen dem Stoff.
 - **Breiten je Form:** Soll, Nadelbreite und Zugabe. Ein ≈ heißt geschätzt.

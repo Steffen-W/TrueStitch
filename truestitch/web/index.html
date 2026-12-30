@@ -32,6 +32,14 @@
       <label>Stoff <select id="material"></select>
         <span class="hint" id="quality"></span>
       </label>
+      <label>Deckung der Flächen
+        <select id="coverage" data-setting="coverage">
+          <option value="light">Leicht</option>
+          <option value="" selected>Normal</option>
+          <option value="dense">Dicht</option>
+        </select>
+        <span class="hint" id="coverage-hint"></span>
+      </label>
     </section>
 
     <section class="calibration">
@@ -95,7 +103,7 @@
 
     <details class="motif" id="settings">
       <summary>Feineinstellungen <span id="settings-changed" hidden>(geändert)</span></summary>
-      <p class="hint">Leere Felder folgen dem Stoff. Kleinerer Abstand heißt dichter: deckt besser, wird aber steifer und kann den
+      <p class="hint">Leere Felder folgen dem Stoff und der Deckung. Kleinerer Abstand heißt dichter: deckt besser, wird aber steifer und kann den
         Stoff wellen. Messwerte vom Kalibrieren passen genau nur zu den Werten des Stoffs.</p>
       <label>Satin, Abstand der Stiche <span class="unit"><input type="number" data-setting="satin_spacing_mm" min="0.2" max="1" step="0.01"> mm</span></label>
       <label>Flächen, Abstand der Reihen <span class="unit"><input type="number" data-setting="fill_spacing_mm" min="0.15" max="1.5" step="0.01"> mm</span></label>

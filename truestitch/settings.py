@@ -1,11 +1,14 @@
 """Feineinstellungen aus Oberfläche und Kommandozeile. Ohne Eingabe gelten die Werte des Stoffs."""
 
 from dataclasses import replace
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
 from truestitch.profiles import Profiles
+
+# Abstand der Reihen im Vergleich zum Wert des Stoffs
+_COVERAGE = {"light": 1.2, "normal": 1.0, "dense": 0.8}
 
 
 def _range(low: float, high: float, meaning: str) -> Any:
@@ -17,6 +20,10 @@ class Settings(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
+    coverage: Annotated[
+        Literal["light", "normal", "dense"],
+        Field(description="Deckung der Flächen. dense für starken Kontrast, fill_spacing_mm hat Vorrang"),
+    ] = "normal"
     satin_spacing_mm: Annotated[float, _range(0.2, 1.0, "Satin, Abstand der Stiche (kleiner = dichter)")] | None = None
     fill_spacing_mm: Annotated[float, _range(0.15, 1.5, "Flächen, Abstand der Reihen (kleiner = dichter)")] | None = (
         None
@@ -63,8 +70,9 @@ class Settings(BaseModel):
             if value is not None:
                 section[name] = value
         digitizing["narrow_area"]["as_satin"] &= self.narrow_as_satin
+        row_spacing = self.fill_spacing_mm or round(profiles.material["fill_spacing_mm"] * _COVERAGE[self.coverage], 3)
         result = profiles.changed(
-            {} if self.fill_spacing_mm is None else {"fill_spacing_mm": self.fill_spacing_mm},
+            {"fill_spacing_mm": row_spacing},
             digitizing | {"stitch_type_by_width_mm": limits},
         )
         if not self.underlay:
