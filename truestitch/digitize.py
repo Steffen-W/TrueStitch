@@ -6,6 +6,7 @@ import tempfile
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from functools import partial
+from itertools import pairwise
 from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal
@@ -40,18 +41,15 @@ Report = Callable[[str, int, int], None]  # Arbeitsschritt, erledigte und alle F
 
 MAX_COLORS = 64  # so viele Garne hat die Palette einer PES
 
-# Gemessen an fertigen Stichen: So weit legt Ink/Stitch 3.3.0 bei Flächen einen Rand um jede Reihe, sobald
-# eine Kompensation gesetzt ist, in Teilen des Reihenabstands (adjust_shape_for_pull_compensation).
-_FILL_BORDER = 0.4
 _LARGEST_COMP_MM = 2  # so viel wächst ein Motiv höchstens durch die Zugabe, beide Seiten zusammen
 _TOUCHING_MM = 0.5  # Formen mit weniger Abstand berühren sich auf dem Stoff und behalten ihre Reihenfolge
-_LEAST_MM = 0.001  # schaltet den Rand ein, ohne selbst etwas beizutragen
 
 # Kleinste und größte Breite und höchster Fehler, wenn jemand ausdrücklich Satin wünscht
 _WIDEST_LIMITS = (0.5, 9.0, 0.3)
 
 _OBJECT_TAG = "truestitch:"
 _UNDERLAY_TAGS = {"satin_column_underlay", "fill_underlay"}
+_UNDER_COVER_MM = 2.0  # so weit darf der Weg von der Unterlage zur Decklage derselben Fläche ohne Sprung sein
 _SATIN_COVER_TAGS = {"satin_column_edge", "satin_split_stitch"}
 _UNDERLAY_LAYERS = ("center_walk", "contour", "zigzag")
 
@@ -241,15 +239,14 @@ def _prepare(node: Any, profiles: Profiles, is_column: bool, wish: Stitching | N
     if element.stroke_color is None:
         kind, width, color = "fill", None, element.fill_color
         row_spacing = profiles.material["fill_spacing_mm"]
-        comp = _achievable(profiles.fill_compensation(), row_spacing)
+        comp = profiles.fill_compensation()
         underlay = ["fill"] if digitizing["fill"]["underlay"] else []
         attributes |= {
             "row_spacing_mm": row_spacing,
             "angle": digitizing["fill"]["angle_deg"] if wish is None or wish.angle_deg is None else wish.angle_deg,
             "max_stitch_length_mm": digitizing["fill"]["max_stitch_length_mm"],
-            "pull_compensation_mm": max(
-                comp.mm_per_side - _FILL_BORDER * row_spacing, _LEAST_MM if comp.mm_per_side else 0
-            ),
+            "pull_compensation_mm": comp.mm_per_side,
+            "fill_underlay_inset_mm": digitizing["fill"]["underlay_inset_mm"],
             "fill_underlay": bool(underlay),
         }
     else:
@@ -304,14 +301,6 @@ def _prepare(node: Any, profiles: Profiles, is_column: bool, wish: Stitching | N
     )
 
 
-def _achievable(comp: Compensation, row_spacing_mm: float) -> Compensation:
-    """Ink/Stitch 3.3.0 verbreitert Flächen immer um mindestens den Rand oder gar nicht. Hier gilt, was näher liegt."""
-    border = _FILL_BORDER * row_spacing_mm
-    if comp.mm_per_side >= border:
-        return comp
-    return replace(comp, mm_per_side=round(border, 4) if comp.mm_per_side > border / 2 else 0)
-
-
 def _arrange(
     elements: list[Any], objects: list[StitchObject], drawing: Drawing
 ) -> tuple[list[Any], list[StitchObject]]:
@@ -364,10 +353,10 @@ def _stitch(elements: list[Any], metadata: Any, drawing: Drawing, report: Report
         try:
             key = limits, previous and previous.stitches[-1].as_tuple(), *_state(element, following)
             finished[key] = _finished.get(key) or element.embroider(previous, following)
-            new = [_copy(group) for group in finished[key]]
+            new = [_copy(group) for group in finished[key] if group.stitches]
         except (inkstitch.load().error, SystemExit):  # so meldet Ink/Stitch Fehler an Inkscape
             new = []
-        if not any(group.stitches for group in new):
+        if not new:
             problem = UnstitchableError(
                 "Eine Form ist zu klein oder zu eng zum Sticken.", "Bitte entfernen oder die Breite erhöhen."
             )
@@ -377,6 +366,9 @@ def _stitch(elements: list[Any], metadata: Any, drawing: Drawing, report: Report
                 groups[-1].stop_after |= element.stop_after
             continue
         stitched.add(name)
+        for group, upper in pairwise(new):  # die Unterlage endet weiter innen, die Decklage verdeckt den Weg
+            if "fill_underlay" in group.stitches[-1].tags and "fill_underlay" not in upper.stitches[0].tags:
+                group.min_jump_stitch_length = _UNDER_COVER_MM * inkstitch.load().pixels_per_mm
         for group in new:
             group.add_tag(_OBJECT_TAG + name)
         groups.extend(new)

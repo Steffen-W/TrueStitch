@@ -12,7 +12,7 @@ from dataclasses import dataclass, field, replace
 
 from truestitch.profiles import Profiles
 
-VERSION = 1  # erhöhen, sobald sich eine Platte ändert, denn alte Ablesungen gelten dann nicht mehr
+VERSION = 2  # erhöhen, sobald sich eine Platte ändert, denn alte Ablesungen gelten dann nicht mehr
 
 # Platte 1, jeweils von links nach rechts
 FILL_SPACINGS_MM = (0.20, 0.25, 0.30, 0.35, 0.40)

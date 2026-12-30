@@ -9,13 +9,16 @@ sind **[Startwert]**, auch die mit Quelle. Maßgeblich sind die Dateien in
 | Parameter | Wert | Sinnvoller Bereich |
 |---|---|---|
 | Satin, Abstand Spitze zu Spitze | 0,40 mm (Ink/Stitch-Standard) | 0,35–0,48 |
-| Füllstich, Reihenabstand | T-Shirt 0,30 mm, sonst 0,25 [2] | 0,25–0,40 |
+| Füllstich, Reihenabstand | 0,25 mm [2] | 0,20–0,40 |
 | Füllstich, max. Stichlänge | 4 mm (Ink/Stitch-Standard) | 3–4 |
 | Laufstichlänge | 2 mm | 1,5–2,5 |
 | Tempo | 500 Stiche/min, steht auf dem Stickzettel | 400–600 |
 
 Ink/Stitch misst den Satinabstand von Spitze zu Spitze, also Hin- und Rückstich
 zusammen. Vor Vergleichen mit anderen Programmen die Zählweise prüfen.
+
+Beim Füllstich zählt dagegen jede Reihe einzeln. Rechnerisch schließt eine Fläche mit 40er-Garn erst bei 0,20 mm
+ganz. Für helles Garn auf dunklem Stoff lohnt sich deshalb dieser Wert, der Stoff verzieht sich dabei aber stärker.
 
 Satinabstand, Reihenabstand und die kleinste Satinbreite ersetzt die
 [Kalibrierung](09-kalibrieren.md) durch abgelesene Werte. Alles außer dem Tempo lässt sich unter

@@ -32,7 +32,7 @@ _log = logging.getLogger(__name__)
 # viel mehr verschlösse gewollte Öffnungen.
 _CLOSING = 0.6
 _MIN_CLOSING_MM = 0.3  # in engen Kurven liegen die Fäden außen weiter auseinander
-_THREAD_MM = 0.4  # so breit ist ein Laufstich auf dem Stoff
+_THREAD_MM = 0.25  # so breit ist ein Laufstich auf dem Stoff
 _TOUCHING_MM = 0.15  # so genau zeigen Satinstiche, wo eine Form in der Vorlage endet
 _LUMP_MM = 3.0  # schmalere Stapel sind Nähte und Kreuzungen, wie sie in jeder Schrift vorkommen
 _MARGIN_MM = 0.5  # Rand um eine Stelle, damit sie im Bild zu erkennen ist

@@ -178,7 +178,7 @@ test("Ein dicht zurückkehrender Stich hellt den Faden auf, ein Stich auf der St
   const above = (...ends) => brightness(draw(threads([line("#808080", [1, 2], [8, 2], ...ends)], {}, 1)).at(2.5, 1.9));
   const alone = above();
   for (const x of [8, 7.997]) assert.equal(above([x, 2]), alone);
-  assert.ok(above([1, 2.4]) > alone + 5);
+  assert.ok(above([1, 2.2]) > alone + 5);
 });
 
 test("Quer zum Licht liegende Fäden glänzen stärker", () => {

@@ -4,9 +4,8 @@ Alles, was fehlt oder ungeprüft ist, steht nur hier. Die übrigen Seiten beschr
 
 ## Noch nicht geprüft
 
-- **Es wurde noch nichts gestickt**, weder Testplatten noch Motiv. Der Ablauf dafür steht in
+- **Gestickt sind erst Testplatte 1 und ein Stern**, beide ohne Auswertung am Stoff. Der Ablauf steht in
   [10-erster-sticktest.md](10-erster-sticktest.md).
-- Ob die 880 E die Dateien annimmt, ist nicht ausprobiert.
 - Alle Stoffwerte sind Startwerte. Kein Stoff ist kalibriert.
 - Ob ±0,2 mm zuverlässig erreichbar sind, zeigen erst mehrere unabhängige Stickversuche.
 - Der Vergleich mit Embroidery Magic und LumaStitch am selben Motiv steht aus.

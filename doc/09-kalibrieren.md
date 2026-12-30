@@ -3,7 +3,7 @@
 Drei Testplatten zeigen, was auf deinem Stoff geht und was nicht, ähnlich wie das „Benchy“ beim
 3D-Druck. Ein Messschieber ist nicht nötig, du liest alles mit bloßem Auge ab.
 
-> Die Platten sind noch auf keiner Maschine gestickt worden. Ob der Ablesebereich für jeden Stoff
+> Bisher ist nur Platte 1 gestickt worden, abgelesen noch keine. Ob der Ablesebereich für jeden Stoff
 > passt, zeigt erst der erste Versuch.
 
 ## Vorbereiten

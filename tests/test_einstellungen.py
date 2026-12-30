@@ -96,7 +96,7 @@ def test_wrong_settings_are_refused(wrong: dict[str, Any]) -> None:
 def test_plan_names_the_values_in_use() -> None:
     plan = client.post("/api/plan", params=SHIRT | {"satin_spacing_mm": 0.5}, content=EXAMPLE.read_bytes()).json()
     assert plan["settings"]["satin_spacing_mm"] == 0.5
-    assert plan["settings"]["fill_spacing_mm"] == 0.3
+    assert plan["settings"]["fill_spacing_mm"] == 0.25
     assert plan["sheet"]["hoop"]["name"] == "100 × 100 mm"
 
 

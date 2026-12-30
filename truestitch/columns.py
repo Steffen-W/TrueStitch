@@ -51,7 +51,7 @@ _LEAST_INNER_EDGE = 0.25  # so lang muss die innere Kante im Vergleich zur äuß
 _BLUR_MM = 0.05  # kleinere Abweichungen sieht niemand
 _LEAST_LENGTH = 3  # so viel länger als breit muss eine Form sein, damit eine Linie zu ihr passt
 _LINE_UP_TO_MM = 1.0  # so breit darf eine Form sein, die ersatzweise eine Linie wird. Breiter wirkte sie dünn.
-END_MARGIN_MM = 0.2  # halbe Dicke eines Fadens, so weit ragt der letzte über das Ende einer Spalte hinaus
+END_MARGIN_MM = 0.2  # halbe Dicke eines Fadens und Rundung der PES, so weit ragt der letzte über das Ende
 
 
 @dataclass(frozen=True, slots=True)

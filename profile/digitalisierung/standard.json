@@ -26,7 +26,8 @@
   "fill": {
     "max_stitch_length_mm": 4.0,
     "angle_deg": 0.0,
-    "underlay": true
+    "underlay": true,
+    "underlay_inset_mm": 0.4
   },
   "running": {
     "stitch_length_mm": 2.0,

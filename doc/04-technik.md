@@ -126,9 +126,9 @@ für jeden zusammenhängenden Teil einer Fläche:
 4. **Prüfen, welcher Stich besser passt.** Was den Spalten fehlt und was übersteht, darf zusammen höchstens
    5 % der Form ausmachen, und keine Lücke darf länger sein als das 1,5-Fache der Strichbreite. Sonst bleibt
    sie eine Fläche.
-5. Enden 0,2 mm vor dem Umriss setzen, denn der letzte Faden ragt um seine halbe Dicke darüber hinaus. Endet
-   ein Strich gerade, liegt der letzte Stich genau an dieser Kante, auch wenn sie schräg ist. Die Stiche davor
-   drehen sich auf einem kurzen Stück dorthin.
+5. Enden 0,2 mm vor dem Umriss setzen, denn der letzte Faden ragt um seine halbe Dicke darüber hinaus, und die
+   PES rundet. Endet ein Strich gerade, liegt der letzte Stich genau an dieser Kante, auch wenn sie schräg ist.
+   Die Stiche davor drehen sich auf einem kurzen Stück dorthin.
 
 **Ganz feine Formen** werden ein Laufstich auf der Mittellinie, ein Zug durch die ganze Form. Er läuft jeden
 Strich einmal hin und einmal zurück, deshalb braucht er keinen Sprung und ist überall gleich dick. Das gilt immer
@@ -216,16 +216,17 @@ Standard. Die Zahlen gelten für das T-Shirt ohne Messwerte und Feineinstellunge
 
 | Attribut | Einheit | Standard | TrueStitch |
 |---|---|---|---|
-| `row_spacing_mm` | mm | 0,25 | 0,30, je nach Stoff |
+| `row_spacing_mm` | mm | 0,25 | 0,25, je nach Stoff |
 | `max_stitch_length_mm` | mm | 4,0 | 4,0 |
 | `angle` | Grad | 0 | 0 |
 | `pull_compensation_mm` | mm je Seite | 0 | berechnet, siehe unten |
 | `fill_underlay` | an/aus | an | an |
 | `fill_underlay_row_spacing_mm` | mm | 3 × Reihenabstand | – |
+| `fill_underlay_inset_mm` | mm je Seite | 0 | 0,4, sonst schaut die Unterlage am Rand hervor |
 
 Sobald eine Kompensation gesetzt ist, legt Ink/Stitch 3.3.0 zusätzlich einen Rand von 0,4 Reihenabständen
-um jede Reihe. TrueStitch zieht ihn vorher ab. Eine kleinere Zugabe als diesen Rand gibt es bei Flächen
-deshalb nicht: Es gilt der Rand oder 0, je nachdem, was näher liegt.
+um jede Reihe und rundet die Reihenenden. TrueStitch ersetzt diesen Schritt: Jede Reihe wird genau um die Zugabe
+länger, und der Rand bleibt so gerade wie in der Vorlage.
 
 ### Satin
 
@@ -253,7 +254,8 @@ statt 0,1, damit enge Bögen kleiner Buchstaben rund bleiben.
 **Kurze Lücken.** Ist der Weg zwischen zwei Formen höchstens 3 mm lang, setzt Ink/Stitch ohne weitere Vorgabe
 keinen Sprung, sondern einen normalen Verbindungsstich [Quellcode] [5]. Zwischen Buchstaben läge der sichtbar
 auf dem Stoff. TrueStitch setzt `min_jump_stitch_length_mm` deshalb auf 0,5 mm: Erst wenn der Weg **länger**
-ist, wird gesprungen. Es zählt der Wert der **vorherigen** Form.
+ist, wird gesprungen. Es zählt der Wert der **vorherigen** Form. Von der Unterlage zur Decklage derselben Fläche
+geht es bis 2 mm ohne Sprung, denn diesen Weg verdeckt die Decklage.
 
 ## PES-Kontrolle
 

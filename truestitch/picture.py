@@ -16,7 +16,7 @@ Section = tuple[float, float, float, float]  # links, oben, rechts, unten in mm
 _SIZE = 1400  # Pixel der längeren Seite, ohne Lineal
 _RULER = 44  # Pixel
 _MARGIN_MM = 3
-_THREAD_MM = 0.4
+_THREAD_MM = 0.25
 _FABRIC = "#c9ccce"  # wie in der Oberfläche
 _FRAME = "#ff6a00"
 
@@ -73,6 +73,8 @@ def _draw_threads(picture: Image.Image, answer: dict[str, Any], origin: Any, sca
     """Jeder Faden ist eine dunkle Linie mit einer helleren darauf. Umkehrpunkte wandern nach innen wie auf dem Stoff."""
     pen = ImageDraw.Draw(picture)
     stitches = [(*stitch, block["color"]) for block in answer["blocks"] for stitch in block["stitches"]]
+    if len(stitches) < 2:
+        return
     pulls = {o["id"]: max(0, -o["deviation_mm"] / 2) for o in answer["objects"] if o["type"] != "running"}
     points = np.array([stitch[:2] for stitch in stitches])
     is_needle = np.array([stitch[2] == "stitch" for stitch in stitches])
@@ -85,12 +87,23 @@ def _draw_threads(picture: Image.Image, answer: dict[str, Any], origin: Any, sca
     turns = np.ones(len(points), bool)  # wo die Naht nicht geradeaus weitergeht
     turns[1:-1] = ~(is_thread[:-1] & is_thread[1:] & ((way[:-1] * way[1:]).sum(1) > 0.9))
     is_thread &= ~(is_cover & (length <= 0.6) & turns[:-1] & turns[1:])  # verbinden nur zwei Reihen
-    pull = np.minimum([pulls.get(stitch[4], 0) for stitch in stitches[1:]], 0.45 * length)
+    # Eine Reihe wird als Ganzes kürzer, auch wenn ihr letzter Stich kurz ist
+    first = np.flatnonzero(turns[:-1])
+    last = np.append(first[1:], len(length)) - 1
+    row = np.cumsum(turns[:-1]) - 1
+    done = np.cumsum(length)
+    done -= (done - length)[first][row]
+    total = done[last][row]
+    pull = np.minimum([pulls.get(stitch[4], 0) for stitch in stitches[1:]], 0.45 * total)
     shapes = np.array([str(stitch[4]) for stitch in stitches])
     # Ein Faden zur nächsten Form bleibt ganz, sonst fehlte er im Bild
     turns[1:-1] &= (shapes[:-2] == shapes[2:]) | ~is_needle[:-2] | ~is_needle[2:]
-    starts = (points[:-1] + way * (pull * turns[:-1])[:, None] - origin) * scale
-    ends = (points[1:] - way * (pull * turns[1:])[:, None] - origin) * scale
+    low, high = pull * turns[first][row], total - pull * turns[last + 1][row]
+    starts, ends = (
+        (points[:-1] + way * (np.clip(at, low, high) - done + length)[:, None] - origin) * scale
+        for at in (done - length, done)
+    )
+    is_thread &= (done > low) & (done - length < high)
 
     edge = _THREAD_MM * scale
     is_thread &= (np.maximum(starts, ends) > -edge).all(1) & (

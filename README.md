@@ -6,7 +6,7 @@ herauskommt. Alles läuft auf deinem Rechner, deine Dateien werden nirgends hoch
 
 ![Die Oberfläche: links Stoff, Breite und Hinweise, rechts das Motiv als gesticktes Garn](doc/bilder/oberflaeche.png)
 
-> **Noch in Entwicklung.** Bisher wurde nichts gestickt, die Werte für die Stoffe sind
+> **Noch in Entwicklung.** Die 880 E stickt die Dateien, aber die Werte für die Stoffe sind noch
 > geschätzt. Bitte immer zuerst auf einem Reststück testen.
 
 **Andere Maschinen:** Auch andere Maschinen, die PES lesen, sollten die Dateien annehmen, zum

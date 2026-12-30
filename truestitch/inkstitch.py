@@ -7,6 +7,7 @@ dieser Datei: der Suchpfad, ein Ersatz für wxPython, eigene Einstellungen und e
 import importlib
 import importlib.abc
 import importlib.machinery
+import itertools
 import json
 import os
 import sys
@@ -22,6 +23,7 @@ from unittest.mock import patch
 import numpy as np
 import platformdirs
 import shapely
+import shapely.affinity
 
 from truestitch.download import INKSTITCH_VERSION, engine_dir
 
@@ -148,6 +150,23 @@ def _clamp_quickly(clamp_path: Any, tatami_fill: Any) -> None:
     tatami_fill.clamp_path_to_polygon = lambda path, shape: clamp(path, prepared(shape))
 
 
+def _widen_exactly(tatami_fill: Any) -> None:
+    """Verlängert jede Reihe genau um die Zugabe. Ink/Stitch 3.3.0 setzt den Rand aus runden Reihenenden zusammen."""
+
+    def widen(shape: Any, angle: float, spacing: float, comp: Any, _percent: Any) -> Any:
+        way = np.array([np.cos(angle), -np.sin(angle)]) * float(np.max(comp))
+        parts = [shapely.affinity.translate(shape, *(sign * way)) for sign in (-1, 0, 1)]
+        for ring in (shape.exterior, *shape.interiors):
+            points = shapely.get_coordinates(ring)
+            for start, end in itertools.pairwise(points):
+                parts.append(shapely.Polygon([start - way, end - way, end + way, start + way]).buffer(0))
+        area = tatami_fill.ensure_polygon(shapely.union_all(parts))
+        holes = [hole for hole in area.interiors if shapely.Polygon(hole).area > spacing**2]  # ohne Splitter
+        return shapely.Polygon(area.exterior, holes)
+
+    tatami_fill.adjust_shape_for_pull_compensation = widen
+
+
 def _tag_nodes_quickly(tatami_fill: Any) -> None:
     """Ordnet alle Punkte einer Füllfläche in einem Schritt ihrer Stelle auf dem Rand zu.
 
@@ -205,6 +224,7 @@ def load() -> Engine:
             _join_border_quickly(clamp_path)
             _clamp_quickly(clamp_path, tatami_fill)
             _tag_nodes_quickly(tatami_fill)
+            _widen_exactly(tatami_fill)
             return Engine(
                 inkex=importlib.import_module("inkex"),
                 pystitch=importlib.import_module("pystitch"),

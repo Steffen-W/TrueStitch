@@ -1,6 +1,6 @@
 // Zeichnet die fertige Stickerei auf ein Canvas, ohne die Seite anzufassen. Ein Stich ist [x, y, Befehl, Lage, Objekt].
 
-export const THREAD_MM = 0.4;
+export const THREAD_MM = 0.25; // Polyester 40, gespannt. Locker im Satin liegt er etwas breiter
 const MIN_STITCH_MM = 0.005; // darunter ist es ein Vernähstich auf der Stelle
 
 // ---- Zusammenziehen ----

@@ -22,7 +22,7 @@ Messwerten vom …“.
 
 ## So ist er umgesetzt
 
-Die Ansicht *Garn* zeichnet jeden Faden 0,4 mm breit auf dem Stoff, in Stickreihenfolge und mit
+Die Ansicht *Garn* zeichnet jeden Faden 0,25 mm breit auf dem Stoff, in Stickreihenfolge und mit
 Glanz je nach Richtung ([twin.js](../truestitch/web/twin.js)). Die Einstiche wandern vorher so weit
 nach innen, wie es die Abweichung aus dem Modell unten verlangt:
 
@@ -34,7 +34,12 @@ Ohne Messwerte gilt als Abweichung die geschätzte Zugabe mit umgekehrtem Vorzei
 immer die Sollbreite. Aufschlussreich ist der Regler *Stoffzug*: Er rechnet mit 0 bis 200 % des
 Verzugs und zeigt, welche Linien und Lücken empfindlich sind.
 
-*Fehlende Stellen* rechnet mit demselben Verzug. Jeder Faden zählt dort 0,5 mm breit, auch die Unterlage.
+*Fehlende Stellen* rechnet mit demselben Verzug. Jeder Faden zählt dort 0,5 mm breit, auch die
+Unterlage. Das ist mehr als in Wirklichkeit, sonst gälte der normale Abstand der Satinstiche am Rand als Lücke. Ob der
+Stoff zwischen den Reihen durchscheint, zeigt deshalb nur die Ansicht *Garn*.
+
+Die Fadenbreite ist geschätzt: 40er-Polyestergarn wiegt 27 g je 1000 m. Rund wäre es etwa 0,2 mm dick, gespannt auf
+dem Stoff liegt es etwas breiter. Ein freiliegender Faden auf einem Foto der ersten Stickerei maß höchstens 0,33 mm.
 
 ## Rechenmodell
 

@@ -92,7 +92,7 @@ def test_compensation_cancels_the_measured_deviation(deviation: float) -> None:
 @pytest.mark.parametrize("spacing", [0.2, 0.3, 0.4])
 @pytest.mark.parametrize("deviation", [0, -0.3, -0.8])
 def test_filled_area_gets_exactly_its_compensation(tmp_path: Path, spacing: float, deviation: float) -> None:
-    """Gemessen an den Stichen, denn Ink/Stitch legt um Flächen einen zusätzlichen Rand."""
+    """Gemessen an den Stichen, denn Ink/Stitch allein legt um Flächen einen zusätzlichen Rand."""
     source = tmp_path / "flaeche.svg"
     source.write_text(
         '<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40">'
@@ -455,3 +455,44 @@ def test_advice_after_the_control() -> None:
     apart = _marks(0)
     apart[2] = 7
     assert _advice(2, wedges=[_marks(0), apart]).startswith("Keil 3: Die beiden Male")
+
+
+@pytest.mark.parametrize("material", ["tshirt_jersey", "pique"])
+def test_edge_of_an_area_is_straight(tmp_path: Path, material: str) -> None:
+    """Die Reihen enden genau auf einer Linie, und die Unterlage bleibt darunter."""
+    source = tmp_path / "flaeche.svg"
+    source.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40">'
+        '<rect id="a" x="10" y="10" width="20" height="20" fill="red"/></svg>'
+    )
+    plan = digitize(source, Profiles.load(material)).plan
+    comp = plan.objects[0].pull_comp_mm_per_side
+    right = [point.x_mm for point in plan.needle_points("a", "cover") if point.x_mm > 30]
+    assert max(right) - min(right) < 0.02
+    assert max(right) == pytest.approx(30 + comp, abs=0.01)
+    under = bounds(plan.needle_points("a", "underlay"))
+    assert min(under.left, under.top) > 10.2
+    assert max(under.right, under.bottom) < 29.8
+
+
+@pytest.mark.parametrize("angle", [0, 37])
+@pytest.mark.parametrize(
+    "path",
+    [
+        "M20 0A20 20 0 1 1 19.9 0Z",
+        "M5 5H35V35H5ZM15 15V25H25V15Z",
+        "M5 5H12V28H35V35H5Z",
+        "M20 8L23 16H31L25 21L27 30L20 25L13 30L15 21L9 16H17Z",
+    ],
+)
+def test_no_jump_between_the_layers_of_an_area(tmp_path: Path, path: str, angle: int) -> None:
+    """Die Unterlage endet weiter innen als die Decklage beginnt. Ein Sprung dazwischen gäbe einen Schnitt."""
+    source = tmp_path / "flaeche.svg"
+    source.write_text(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="40mm" viewBox="0 0 40 40">'
+        f'<path id="a" d="{path}" fill="red" fill-rule="evenodd"/></svg>'
+    )
+    profiles = Profiles.load(SHIRT)
+    profiles.digitizing["fill"]["angle_deg"] = angle
+    blocks = digitize(source, profiles).plan.blocks
+    assert [stitch.command for block in blocks for stitch in block.stitches].count("jump") == 1

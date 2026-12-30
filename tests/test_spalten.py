@@ -135,7 +135,7 @@ TABLE = unary_union(
 
 @pytest.mark.parametrize("shape", [LETTERS["I"], LETTERS["T"], LETTERS["H"], LETTERS["L"], SLANTED, TABLE])
 def test_the_last_thread_stays_inside(shape: Any) -> None:
-    """Der Faden ist 0,4 mm dick und soll am Ende einer Spalte nicht über die Form hinausragen."""
+    """Der letzte Faden soll am Ende einer Spalte nicht über die Form hinausragen."""
     for column in satin(shape):
         for end in (0, -1):
             seam = LineString([column.left[end], column.right[end]])

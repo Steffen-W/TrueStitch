@@ -23,7 +23,7 @@
     "type": null
   },
   "speed_spm": 500,
-  "fill_spacing_mm": 0.3,
+  "fill_spacing_mm": 0.25,
   "upper_tension": null,
   "fallback_pull_comp": [
     {
